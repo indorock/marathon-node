@@ -1209,3 +1209,167 @@ meter.planned::-moz-meter-bar {
     font-size: 16px;
   }
 }
+
+/* Training plan administration */
+.admin-tabs {
+  display: flex;
+  gap: 26px;
+  margin-top: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.admin-tabs a {
+  padding: 10px 0;
+  color: var(--sub);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+.admin-tabs a[aria-current],
+.admin-tabs a:hover {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.plan-heading {
+  margin: 24px 0 12px;
+}
+.plan-heading strong,
+.plan-group h3 {
+  color: var(--deep);
+}
+.plan-heading h1 {
+  font-size: clamp(34px, 5vw, 50px);
+}
+.plan-group h3 {
+  font: 700 26px/1 var(--display);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+.plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 98px 70px 96px;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 15px 8px;
+  border-top: 1px solid var(--fine);
+  scroll-margin: 25vh;
+}
+.plan-row:target {
+  background: var(--wash);
+}
+.plan-title {
+  color: var(--ink);
+  font-size: 18px;
+  text-decoration: none;
+  line-height: 1.26;
+}
+.plan-title:hover {
+  text-decoration: underline;
+}
+.plan-title small {
+  display: block;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.availability {
+  font-weight: 600;
+  color: var(--sub);
+}
+.availability::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+.available {
+  color: var(--green);
+}
+.available::before {
+  background: currentColor;
+}
+.edit-plan {
+  text-align: center;
+  text-decoration: none;
+}
+.edit-plan .icon {
+  width: 16px;
+  vertical-align: -5px;
+}
+.plan-row button {
+  width: 100%;
+  padding: 7px;
+}
+.plan-row [role='status'] {
+  grid-column: 1/-1;
+  color: var(--deep);
+}
+.plan-fields,
+.plan-day {
+  display: grid;
+  align-items: center;
+  gap: 14px;
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+.plan-fields label {
+  margin: 0;
+}
+.plan-editor summary {
+  color: var(--deep);
+  font-size: 18px;
+}
+.plan-week summary small {
+  float: right;
+  margin-top: 3px;
+}
+.plan-week[open] summary {
+  margin-bottom: 10px;
+}
+.plan-day {
+  grid-template-columns: 54px minmax(130px, 1fr) minmax(0, 3fr);
+  border-top: 1px solid var(--fine);
+  padding: 5px 0;
+}
+.plan-day strong {
+  font-size: 14px;
+  color: var(--sub);
+}
+.plan-day input[name],
+.plan-day select {
+  margin: 0;
+  padding: 8px;
+}
+.plan-editor :is(input, textarea, select) {
+  scroll-margin-bottom: 96px;
+}
+.plan-save {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  border-top: 2px solid var(--ink);
+  padding: 14px 0;
+}
+@media (max-width: 660px) {
+  .plan-row {
+    grid-template-columns: 1fr auto 90px;
+    gap: 10px 16px;
+    padding: 14px 4px;
+  }
+  .plan-title {
+    grid-column: 1/-1;
+  }
+  .plan-fields {
+    grid-template-columns: 1fr;
+  }
+  .plan-day {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 6px;
+    padding: 10px 0;
+  }
+  .plan-day input {
+    grid-column: 1/-1;
+  }
+  .plan-group .plan-row button {
+    padding: 7px 4px;
+  }
+}

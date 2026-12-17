@@ -11,11 +11,19 @@ export interface Template {
   weeks: WeekRecord[];
   info: ActivityTypeRecord[];
 }
-async function save(db: DB, t: Template) {
+export type StoredPlan = Template & { revision: number };
+async function save(db: DB, t: Template, mode: 'seed' | 'import') {
+  // Seeding adds missing defaults without replacing locally edited schedules.
+  const conflict =
+    mode === 'seed'
+      ? 'DO NOTHING'
+      : `DO UPDATE SET
+    (full_name,source_url,weekstarts,enabled,distance,weeks,info)=
+    (excluded.full_name,excluded.source_url,excluded.weekstarts,excluded.enabled,excluded.distance,excluded.weeks,excluded.info),
+    revision=templates.revision+1 WHERE NOT templates.admin_edited`;
   await db.query(
     `INSERT INTO templates(name,full_name,source_url,weekstarts,enabled,distance,weeks,info)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(name) DO UPDATE SET
- (full_name,source_url,weekstarts,enabled,distance,weeks,info)=(excluded.full_name,excluded.source_url,excluded.weekstarts,excluded.enabled,excluded.distance,excluded.weeks,excluded.info)`,
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(name) ${conflict}`,
     [
       t.name,
       t.full_name || t.name,
@@ -30,15 +38,15 @@ async function save(db: DB, t: Template) {
 }
 export async function seed() {
   await transaction(async (db) => {
-    for (const [distance, long] of [
-      [42195, [12, 14, 16, 12, 18, 20, 22, 16, 24, 26, 20, 28, 30, 22, 14, 0]],
-      [21098, [8, 10, 12, 9, 13, 15, 17, 12, 8, 0]],
-      [5000, [3, 4, 5, 4, 5, 6, 4, 0]],
+    for (const [distance, label, base, long] of [
+      [42195, 'Marathon', 8, [12, 14, 16, 12, 18, 20, 22, 16, 24, 26, 20, 28, 30, 22, 14, 0]],
+      [21098, 'Half marathon', 4, [8, 10, 12, 9, 13, 15, 17, 12, 8, 0]],
+      [10000, '10K', 4, [5, 6, 7, 5, 8, 9, 6, 0]],
+      [5000, '5K', 1, [3, 4, 5, 4, 5, 6, 4, 0]],
     ] as const) {
       const weeks = long.map((km, i) => ({
         week_number: i + 1,
         days: [0, 1, 2, 3, 4, 5, 6].map((j) => {
-          const base = Math.min(8, Math.ceil(distance / 6000));
           const run = j === 1 || j === 3 || j === 6 || (j === 5 && distance === 42195 && km);
           const kind = !run
             ? 'rest'
@@ -57,26 +65,26 @@ export async function seed() {
           };
         }),
       }));
-      await save(db, {
-        name: 'steady-' + distance,
-        full_name:
-          (distance === 42195 ? 'Marathon' : distance === 21098 ? 'Half marathon' : '5K') +
-          ' · ' +
-          long.length +
-          ' weeks',
-        distance,
-        enabled: true,
-        weekstarts: 'mon',
-        weeks,
-        info: [
-          { type: 'easy', description: 'Comfortable, conversational running.' },
-          {
-            type: 'tempo',
-            description: 'Controlled sustained effort, with easy running to warm up and cool down.',
-          },
-          { type: 'long', description: 'Steady endurance run at a conversational effort.' },
-        ],
-      });
+      await save(
+        db,
+        {
+          name: 'steady-' + distance,
+          full_name: label + ' · ' + long.length + ' weeks',
+          distance,
+          enabled: true,
+          weekstarts: 'mon',
+          weeks,
+          info: [
+            { type: 'easy', description: 'Comfortable, conversational running.' },
+            {
+              type: 'tempo',
+              description: 'Controlled sustained effort, with easy running to warm up and cool down.',
+            },
+            { type: 'long', description: 'Steady endurance run at a conversational effort.' },
+          ],
+        },
+        'seed',
+      );
     }
   });
 }
@@ -117,14 +125,24 @@ export async function importLegacy() {
       for (const p of programs) {
         const meta = await source.getProgram(p.name);
         if (!meta) throw Error('Missing template');
-        const km = p.name.match(/(\d+)k/i);
-        await save(db, {
-          ...meta,
-          distance: km ? Number(km[1]) * 1000 : 42195,
-          enabled: Boolean(p.enabled ?? true),
-          weeks: await source.getSchedule(p.name),
-          info: await source.getActivityTypes(p.name),
-        });
+        const km = p.name.match(/(\d+(?:\.\d+)?)k/i);
+        const distance = /half[ _-]?marathon/i.test(p.name)
+          ? 21098
+          : km
+            ? Math.round(Number(km[1]) * 1000)
+            : 42195;
+        const alwaysEnabled = [5000, 10000, 21098].some((m) => Math.abs(m - distance) <= 5);
+        await save(
+          db,
+          {
+            ...meta,
+            distance,
+            enabled: alwaysEnabled || Boolean(p.enabled ?? true),
+            weeks: await source.getSchedule(p.name),
+            info: await source.getActivityTypes(p.name),
+          },
+          'import',
+        );
       }
       for (const e of events)
         await db.query(

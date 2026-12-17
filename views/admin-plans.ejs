@@ -1,0 +1,31 @@
+<%- include('head') %>
+<h1>Administration</h1>
+<%- include('admin-tabs',{section:'plans'}) %>
+<div class="row plan-heading">
+  <h2>Training plans</h2>
+  <strong><%= templates.filter(t=>t.enabled).length %> of <%= templates.length %> enabled</strong>
+</div>
+<p>Select a plan to view or edit its workouts. Disabling a plan hides it from new selections. Athletes keep their scheduled workouts.</p>
+<% if(!templates.length){ %><p class="notice">No training plans have been added yet.</p><% } %>
+<% for(const distance of new Set(templates.map(t=>t.distance))){ %>
+  <section class="plan-group">
+    <h3><%= distance===42195?'Marathon':Math.abs(distance-21098)<=5?'Half marathon':distance/1000+' km' %></h3>
+    <% for(const t of templates.filter(t=>t.distance===distance)){ %>
+      <div class="plan-row" id="plan-<%= t.name %>">
+        <a href="<%= planPath(t.name) %>" class="plan-title">
+          <%= t.full_name %>
+          <small><%= t.length %> weeks · <%= t.name %></small>
+        </a>
+        <span class="availability <%= t.enabled?'available':'' %>"><%= t.enabled?'Enabled':'Disabled' %></span>
+        <a class="edit-plan" href="<%= planPath(t.name) %>"><%- include('icon',{name:'edit'}) %> Edit<span class="sr"> <%= t.full_name %></span></a>
+        <form action="<%= planPath(t.name) %>/availability" method="post">
+          <%- include('csrf') %>
+          <input type="hidden" name="revision" value="<%= t.revision %>">
+          <button name="enabled" value="<%= !t.enabled %>" class="<%= t.enabled?'quiet':'' %>"><%= t.enabled?'Disable':'Enable' %><span class="sr"> <%= t.full_name %></span></button>
+        </form>
+        <% if(t===changed){ %><small role="status">Saved. This plan is <%= t.enabled?'available for new goals':'hidden from new goals' %>.</small><% } %>
+      </div>
+    <% } %>
+  </section>
+<% } %>
+</main></body></html>

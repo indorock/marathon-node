@@ -22,7 +22,18 @@ npm run seed
 npm run dev
 ```
 
-Open [localhost:4000](http://localhost:4000). In another terminal run `npm run worker:dev` for Strava refresh and cache deletion. The database commands are repeatable. Migrations use a transaction and advisory lock. The sample seed installs editable examples for 5 km, half marathon and marathon distances with no external XML requirement. They are illustrative plans. Review them before offering them as training advice.
+Open [localhost:4000](http://localhost:4000). In another terminal run `npm run worker:dev` for Strava refresh and cache deletion. The database commands are repeatable. Migrations use a transaction and advisory lock. The sample seed installs editable examples for 5 km, 10 km, half marathon and marathon distances with no external XML requirement. They are illustrative plans. Review them before offering them as training advice.
+
+On an existing installation, run `npm run seed` once after updating. It applies migration 010 to enable existing 5K, 10K and half marathon templates, then adds any missing default plans, including the eight-week 10K. Existing schedules and athlete workouts are preserved. In **Goals**, choosing a plan sets the default distance for a new race. For a saved race or a distance already entered or selected through search, confirm any change of distance before previewing.
+
+### Managing training plans
+
+Run `npm run migrate` before deploying the plan editor. Migration 011 adds revision tracking and protects admin changes during later imports. Sign in with an administrator account and open **Admin → Training plans** to see enabled and disabled plans grouped by distance.
+
+- Use **Enable** or **Disable** to change availability for new schedules. Athletes keep their current workouts. They can still change their target time without rebuilding the schedule.
+- Choose **Edit** to update the display name, distance, source URL, daily workout types and descriptions, or workout guides. The plan identifier and number of weeks stay fixed. A description starting with a distance or duration such as `5 km easy` or `30 min easy` supplies the corresponding training total.
+- **Save changes** updates the shared name and guides immediately. Daily workout edits apply when a schedule is generated. A plan changed since preview must be previewed again before creating a new schedule.
+- Once an administrator saves or toggles a plan, subsequent legacy imports skip that plan. The seed command only fills in missing plans.
 
 ### Google sign-in
 
@@ -57,7 +68,7 @@ The `activity:read` scope excludes Only You activities. Runs, trail runs and vir
 
 Back up the existing database and use a consistent SQLite snapshot, including any outstanding WAL data. Point `DB_PATH` at the copy and run `npm run import` with `DB_ADAPTER=sqlite`. Alternatively set `DB_ADAPTER=mongodb`, `MONGODB_URI` and `MONGODB_DB` and run the same command. The MongoDB adapter ensures unique indexes on connection. Use a copy with permission to create those indexes. The adapters are used for import only.
 
-The importer upserts template metadata, enabled flags, ordered weeks, workout descriptions and explanations. Events retain their original metadata in `races.legacy`. No event is assigned automatically to a person. The old schema lacks distances. For events specify `LEGACY_DISTANCE_M` (e.g. 6000 for B2 Run, default 42195). Template names containing a number followed by K use that kilometre distance. Others default to 42195 m. Check `SELECT name, distance, enabled FROM templates` after import. For XML-only sources, set `DB_PATH` in the shell to a new scratch file and run `npm run seed:sqlite` with the original sibling XML directory available before importing. The legacy `seed:b2run` script changes which SQLite templates are enabled.
+The importer upserts template metadata, ordered weeks, workout descriptions and explanations. It enables 5K, 10K and half marathon templates even if the old B2 Run setup hid them. Other distances retain their original enabled flags. Events retain their original metadata in `races.legacy`. No event is assigned automatically to a person. The old schema lacks distances. For events specify `LEGACY_DISTANCE_M` (e.g. 6000 for B2 Run, default 42195). Half marathon template names map to 21098 m. Template names containing a number followed by K use that kilometre distance. Others default to 42195 m. Check `SELECT name, distance, enabled FROM templates` after import. For XML-only sources, set `DB_PATH` in the shell to a new scratch file and run `npm run seed:sqlite` with the original sibling XML directory available before importing. The legacy `seed:b2run` script changes which SQLite templates are enabled.
 
 ## Training and privacy rules
 

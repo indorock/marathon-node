@@ -2,6 +2,7 @@
 <section><small>Goal preview</small><h1><%= f.name %></h1>
 <p><%= f.day %> · <%= f.km %> km · <%= p.duration(f.target) %> · <%= p.duration(Math.round(f.target*p.unit(f.units)/(1000*f.km))).replace(/^00:/,'') %> / <%= f.units %></p>
 <h2><%= template?.full_name||'Race only' %></h2>
+<% if(keep && template){ %><p>Your existing workouts and edits will be kept.</p><% } %>
 <% if(!template){ %><p>No training sessions will be scheduled. You can still log activities and monitor your goal.</p><% } %>
 <% if(late){ %><p>The full plan no longer fits. The first <%= late %> days will be omitted. Review the remaining load before you start.</p><% } %>
 <% if(template){ %><p>First seven days · <%= p.distance(firstWeek,f.units) %> of known training distance, compared with your usual <%= f.weekly %> <%= f.units %>. <%= firstWeek>f.weekly*p.unit(f.units)?'Review this higher load before starting.':'' %></p><% } %>

@@ -92,6 +92,12 @@ try {
       await page.getByRole('button', { name: /BMW Berlin Marathon.*provisional/ }).press('Enter');
       assert.equal(await page.getByLabel('Race date').inputValue(), race.day);
       assert.equal(await page.getByLabel('Race name').inputValue(), race.name);
+      // Selecting a different plan must not silently change a race from lookup.
+      const picker = page.getByRole('combobox', { name: 'Training plan', exact: true });
+      await picker.selectOption('steady-10000');
+      await page.getByRole('button', { name: 'Use 10 km as a manual race' }).waitFor();
+      assert.equal(await page.getByLabel('Distance in km').inputValue(), '42.195');
+      await picker.selectOption('steady-42195');
     }
     await page.getByLabel('Goal time').fill('04:00:00');
     await click('Preview schedule');
@@ -164,6 +170,41 @@ try {
   await a.getByLabel('Model', { exact: true }).selectOption('claude-haiku-5-5');
   await a.getByRole('button', { name: 'Save model' }).click();
   await a.getByRole('status').waitFor();
+  await a.getByRole('link', { name: 'Training plans' }).click();
+  const planRow = a.locator('#plan-steady-5000');
+  await planRow.getByRole('button', { name: /Disable/ }).click();
+  await planRow.getByText('Disabled', { exact: true }).waitFor();
+  await b.goto('/settings?new=1');
+  assert.equal(await b.locator('option[value="steady-5000"]').count(), 0);
+  for (const width of [390, 1280]) {
+    await a.setViewportSize({ width, height: 900 });
+    for (const screen of ['plans', 'editor']) {
+      if (screen === 'editor') await planRow.getByRole('link', { name: /Edit/ }).click();
+      await a.evaluate('document.fonts.ready.then(()=>window.scrollTo(0,0))');
+      assert.ok(
+        await a.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+        screen + ' overflows',
+      );
+      if (process.env.PREVIEW_DIR)
+        await a.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + screen + '.png' });
+    }
+    if (width === 390) await a.getByRole('link', { name: /Training plans/ }).click();
+  }
+  await a.getByLabel('Plan name').fill('Five kilometres');
+  await a.getByLabel('Week 1 day 2 type').selectOption('tempo');
+  await a.getByLabel('Week 1 day 2 description').fill('4 km tempo run');
+  await a.locator('#guides summary').filter({ hasText: 'tempo' }).click();
+  await a.getByLabel('tempo guide').fill('Keep an even effort.');
+  await a.getByRole('button', { name: 'Save changes' }).click();
+  await a.getByRole('status').waitFor();
+  assert.equal(await a.getByLabel('Week 1 day 2 description').inputValue(), '4 km tempo run');
+  assert.equal(await a.getByLabel('tempo guide').inputValue(), 'Keep an even effort.');
+  await a.getByRole('link', { name: /Training plans/ }).click();
+  await planRow.getByRole('button', { name: /Enable/ }).click();
+  await planRow.getByText('Enabled', { exact: true }).waitFor();
+  await b.reload();
+  assert.match(await b.locator('option[value="steady-5000"]').innerText(), /Five kilometres/);
+  await a.setViewportSize({ width: 390, height: 900 });
   await b.goto('/coach');
   await b.getByText('Anthropic (claude-haiku-5-5)', { exact: false }).waitFor();
   await b.goto('/community');
@@ -211,6 +252,37 @@ try {
     );
     if (process.env.PREVIEW_DIR)
       await b.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'berlin.png', fullPage: true });
+  }
+  for (const page of pages) {
+    await page.goto('/settings?new=1');
+    const picker = page.getByRole('combobox', { name: 'Training plan', exact: true });
+    const km = page.getByLabel('Distance in km');
+    assert.equal(await picker.locator('option:disabled').count(), 0);
+    for (const distance of [5000, 10000, 21098]) {
+      await picker.selectOption('steady-' + distance);
+      assert.equal(await km.inputValue(), String(distance / 1000));
+    }
+    for (const [distance, template] of [
+      ['5', 'steady-5000'],
+      ['10', 'steady-10000'],
+      ['21.1', 'steady-21098'],
+      ['21.0975', 'steady-21098'],
+      ['7', ''],
+    ]) {
+      await km.fill(distance);
+      assert.equal(await picker.inputValue(), template);
+      assert.ok(await km.evaluate((input: HTMLInputElement) => input.checkValidity()));
+    }
+    await picker.selectOption('steady-10000');
+    await page.getByRole('button', { name: 'Use 10 km' }).click();
+    assert.equal(await km.inputValue(), '10');
+    await page.getByLabel('Race name').fill('City 10K');
+    await page.getByLabel('Race date').fill(sunday);
+    await page.getByLabel('Goal time').fill('00:55:00');
+    await page.getByRole('button', { name: 'Preview schedule' }).click();
+    await page.getByRole('heading', { name: '10K · 8 weeks' }).waitFor();
+    await page.getByRole('button', { name: 'Activate goal' }).click();
+    await page.getByRole('heading', { name: 'Week 1 of 8' }).waitFor();
   }
   assert.deepEqual(errors, []);
   console.log('Mobile and desktop browser journeys passed');

@@ -14,34 +14,73 @@ theme.onclick = () => {
   localStorage.setItem('theme', root.dataset.theme);
 };
 document.querySelector('#print')?.addEventListener('click', () => window.print());
-document
-  .querySelector('nav a[href="' + location.pathname + '"]:not(.brand)')
-  ?.setAttribute('aria-current', 'page');
+const currentPage = location.pathname.startsWith('/admin/') ? '/admin' : location.pathname;
+document.querySelector('nav a[href="' + currentPage + '"]:not(.brand)')?.setAttribute('aria-current', 'page');
 const form = document.querySelector('#goal');
 if (form) {
   const fields = form.elements,
     results = document.querySelector('#results');
   if (fields.zone.hasAttribute('data-local'))
     fields.zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const filter = () => {
-    let match = false;
-    for (const o of fields.template.options) {
-      if (!o.value) continue;
-      o.disabled = Math.abs(Number(o.dataset.distance) - fields.km.value * 1000) > 5;
-      if (!o.disabled) match = true;
-      if (o.disabled && o.selected) fields.template.value = '';
-    }
-    document.querySelector('#fit').textContent = match
-      ? ''
-      : 'No plan fits this distance. Save a race-only goal to log your runs.';
+  const plan = fields.template;
+  const fit = document.querySelector('#fit');
+  const useDistance = document.querySelector('#use-plan-distance');
+  const plans = [...plan.options].filter((option) => option.value);
+  const matches = (option) => {
+    const difference = Math.abs(Number(option.dataset.distance) - Math.round(fields.km.valueAsNumber * 1000));
+    if (option.dataset.keepDay) return difference === 0 && fields.day.value === option.dataset.keepDay;
+    return difference <= 5;
   };
-  filter();
+  let raceOnly = !plan.value && !!fields.goal;
+  let defaultDistance = !fields.goal;
+
+  function showFit() {
+    const selected = plan.selectedOptions[0];
+    const mismatch = selected.value && !matches(selected);
+    const km = Number(selected.dataset.distance) / 1000;
+    const message =
+      mismatch && selected.dataset.keepDay
+        ? 'This schedule is only available for the original race date and distance. Choose another plan or race only.'
+        : mismatch
+          ? 'This plan is for ' + km + ' km. Change the race distance or choose another plan.'
+          : '';
+    plan.setCustomValidity(message);
+    fit.textContent =
+      message ||
+      (fields.km.value && !plans.some(matches)
+        ? 'No plan fits this distance. Save a race-only goal to log your runs.'
+        : '');
+    useDistance.hidden = !mismatch || !!selected.dataset.keepDay;
+    if (mismatch)
+      useDistance.textContent = 'Use ' + km + ' km' + (fields.signature.value ? ' as a manual race' : '');
+  }
+  function distanceChanged() {
+    defaultDistance = false;
+    // Keep an explicit race-only choice and never default to a specialist plan.
+    if (!raceOnly && !matches(plan.selectedOptions[0])) {
+      plan.value = plans.find((option) => matches(option) && option.value.startsWith('steady-'))?.value || '';
+    }
+    showFit();
+  }
+  function applyPlanDistance() {
+    fields.km.value = Number(plan.selectedOptions[0].dataset.distance) / 1000;
+    fields.signature.value = '';
+    showFit();
+  }
+  plan.onchange = () => {
+    raceOnly = !plan.value;
+    if (defaultDistance && !raceOnly) applyPlanDistance();
+    else showFit();
+  };
+  useDistance.onclick = applyPlanDistance;
+  showFit();
   let timer,
     seq = 0;
   for (const key of ['name', 'city', 'day', 'km'])
     fields[key].addEventListener('input', () => {
       fields.signature.value = '';
-      filter();
+      if (key === 'km') distanceChanged();
+      else showFit();
       results.replaceChildren();
       clearTimeout(timer);
       const q = fields.namedItem('name').value.trim(),
@@ -75,7 +114,7 @@ if (form) {
               for (const key of ['name', 'day', 'city', 'provider_id', 'source_url', 'signature'])
                 fields.namedItem(key).value = r[key];
               fields.km.value = r.distance / 1000;
-              filter();
+              distanceChanged();
               results.replaceChildren();
               fields.day.focus();
             };

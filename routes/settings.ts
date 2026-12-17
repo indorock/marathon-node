@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { rows, transaction } from '../db/pg';
-import type { Template } from '../db/templates';
+import type { Template, StoredPlan } from '../db/templates';
 import { search, signature } from '../lib/races';
 import { Problem, token } from '../lib/auth';
 import {
   goalQuery,
   buildPlan,
+  schedule,
   insertPlan,
   change,
   revise,
@@ -49,7 +50,13 @@ const form = z.object({
   source_url: z.string().default(''),
   signature: z.string().default(''),
 });
-type Draft = z.infer<typeof form> & { version?: number; nonce: string };
+type Draft = z.infer<typeof form> & { version?: number; planRevision?: number; nonce: string };
+function keepsSchedule(old: Goal | undefined, f: z.infer<typeof form>, distance: number) {
+  return old && old.template === (f.template || null) && old.day === f.day && old.distance === distance;
+}
+function canSelect(t: Template | undefined, distance: number) {
+  return t?.enabled && Math.abs(t.distance - distance) <= 5;
+}
 declare module 'express-session' {
   interface SessionData {
     draft?: Draft;
@@ -70,7 +77,10 @@ router.get('/settings', async (req, res) => {
     : req.query.edit
       ? goals.find((g) => g.id === id.parse(req.query.edit))
       : goals[0];
-  const templates = await rows<Template>('SELECT * FROM templates WHERE enabled ORDER BY distance,full_name');
+  const templates = await rows(
+    'SELECT name,full_name,distance,enabled FROM templates WHERE enabled OR name=$1 ORDER BY distance,full_name',
+    [goal?.template],
+  );
   res.render('settings', {
     goals,
     goal,
@@ -90,21 +100,24 @@ router.post('/preview', async (req, res) => {
     f.provider_id = '';
     f.source_url = '';
   }
-  const [template] = await rows<Template>('SELECT * FROM templates WHERE name=$1 AND enabled', [f.template]);
-  if (f.template && (!template || Math.abs(template.distance - distance) > 5))
+  const [template] = await rows<StoredPlan>('SELECT * FROM templates WHERE name=$1', [f.template]);
+  const keep = keepsSchedule(original, f, distance);
+  if (f.template && (!template || (!keep && !canSelect(template, distance))))
     throw new Problem('Choose a matching distance or the race-only option.');
-  const plan = buildPlan(template, f.day, distance, start);
+  const plan = keep
+    ? (await schedule(uid, original.id)).filter((w) => w.day >= start)
+    : buildPlan(template, f.day, distance, start);
   const nonce = token();
-  req.session.draft = { ...f, version: original?.version, nonce };
+  req.session.draft = { ...f, version: original?.version, planRevision: template?.revision, nonce };
   const conflicts = plan.filter(
     (w) => !['race', 'rest'].includes(w.kind) && !f.available.includes(dow(w.day)),
   ).length;
-  const late = template ? Math.max(0, template.weeks.length * 7 - diff(f.day, start) - 1) : 0;
+  const late = template && !keep ? Math.max(0, template.weeks.length * 7 - diff(f.day, start) - 1) : 0;
   const firstWeek = plan
     .slice(0, 7)
     .filter((w) => w.kind !== 'race')
     .reduce((n, w) => n + (w.meters ?? 0), 0);
-  res.render('preview', { f, plan, late, conflicts, template, original, nonce, firstWeek });
+  res.render('preview', { f, plan, late, conflicts, template, keep, original, nonce, firstWeek });
 });
 router.post('/goals', async (req, res) => {
   const f = req.session.draft,
@@ -124,14 +137,14 @@ router.post('/goals', async (req, res) => {
     const [old] = f.goal ? await rows<Goal>(goalQuery + ' AND g.id=$2 FOR UPDATE', [uid, f.goal], db) : [];
     if (f.day < start || (f.goal && old?.version !== f.version))
       throw new Problem('Plan changed. Please preview again.', 409);
-    const [template] = await rows<Template>(
-      'SELECT * FROM templates WHERE enabled AND name=$1',
+    const rebuild = !keepsSchedule(old, f, distance);
+    const [template] = await rows<StoredPlan>(
+      'SELECT * FROM templates WHERE name=$1 FOR SHARE',
       [f.template],
       db,
     );
-    if (f.template && !template) throw new Problem('Plan unavailable');
-    const rebuild =
-      !old || old.template !== (f.template || null) || old.day !== f.day || old.distance !== distance;
+    if (rebuild && f.template && (!canSelect(template, distance) || template.revision !== f.planRevision))
+      throw new Problem('The training plan changed. Choose a plan and preview it again.', 409);
     const [race] = await rows(
       `INSERT INTO races(name,day,distance,city,provider_id,source_url) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT(provider_id,day,distance) WHERE provider_id IS NOT NULL DO UPDATE SET provider_id=excluded.provider_id RETURNING id`,

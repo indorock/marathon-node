@@ -27,6 +27,8 @@ export function createApp(identity = google) {
   app.get('/login', oauthPage('https://accounts.google.com'));
   app.get('/activities', oauthPage('https://www.strava.com'));
   app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url))));
+  // A full plan includes every day of training and the workout explanations.
+  app.post('/admin/plans/:name', express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use(
     session({

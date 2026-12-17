@@ -557,3 +557,93 @@ test('Claude structured requests, isolated provider history, stale consent and l
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.GEMINI_API_KEY;
 });
+
+test('5K, 10K and half marathon templates activate with the selected race distance', async () => {
+  const agent = request.agent(app);
+  await login(agent, 'Short races');
+  await post(agent, '/preview', { ...data, template: 'steady-10000', km: '5' }, 400);
+  for (const [distance, km, weeks] of [
+    [5000, '5', 8],
+    [10000, '10', 8],
+    [21098, '21.0975', 10],
+    [21098, '21.1', 10],
+  ] as const) {
+    const template = 'steady-' + distance;
+    await onboard(agent, { name: 'Race ' + km, day: add(now, 100), km, template });
+    const [goal] = await rows(
+      'SELECT * FROM goals WHERE athlete=(SELECT id FROM athletes WHERE google_sub=$1) AND active',
+      ['Short races'],
+    );
+    assert.equal(goal.template, template);
+    const plan = await schedule(goal.athlete, goal.id);
+    assert.equal(plan.length, weeks * 7);
+    assert.equal(plan.at(-1)?.meters, Math.round(Number(km) * 1000));
+    assert.equal(plan.at(-1)?.kind, 'race');
+    assert.ok(plan.some((w) => w.kind === 'long' && w.meters));
+  }
+});
+
+test('plan upgrade enables existing shorter plans without overwriting custom schedules', async () => {
+  await pool.query(`UPDATE templates SET enabled=false;
+    UPDATE templates SET full_name='Custom 5K' WHERE name='steady-5000';
+    DELETE FROM migrations WHERE name='010_enable_shorter_plans.sql'`);
+  await migrate();
+  await seed();
+  assert.deepEqual(
+    (await rows('SELECT distance FROM templates WHERE enabled ORDER BY distance')).map((r) => r.distance),
+    [5000, 10000, 21098],
+  );
+  assert.equal(
+    (await rows("SELECT full_name FROM templates WHERE name='steady-5000'"))[0].full_name,
+    'Custom 5K',
+  );
+});
+
+test('plan administration protects edits, existing workouts and pending previews', async (t) => {
+  process.env.ADMIN_GOOGLE_SUBS = 'Alex';
+  t.after(() => {
+    delete process.env.ADMIN_GOOGLE_SUBS;
+  });
+  const template = 'district-10k';
+  const path = '/admin/plans/' + template;
+  const toggle = path + '/availability';
+  await pool.query(
+    `INSERT INTO templates(name,full_name,distance,enabled,weeks,info)
+    SELECT $1,'District 10K',distance,true,weeks,info FROM templates WHERE name='steady-10000'`,
+    [template],
+  );
+  await a
+    .get('/admin/plans')
+    .expect(200)
+    .expect(/District 10K/);
+  await b.get('/admin/plans').expect(403);
+  await b.get(path).expect(403);
+  await post(b, path, {}, 403);
+  await post(b, toggle, { enabled: 'false', revision: 1 }, 403);
+  await a.post(toggle).type('form').send({ enabled: 'false', revision: 1 }).expect(403);
+  await a.get('/admin/plans/does-not-exist').expect(404);
+  await post(a, toggle, { enabled: 'invalid', revision: 1 }, 400);
+  await post(a, path, { revision: 1, full_name: '', km: 0 }, 400);
+  const athlete = request.agent(app);
+  await login(athlete, 'Test 10K');
+  const goal = { ...data, name: 'District 10K', km: '10', day: add(now, 100), template };
+  await onboard(athlete, goal);
+  const [runner] = await rows("SELECT id FROM athletes WHERE google_sub='Test 10K'");
+  const current = await active(runner.id);
+  const original = await schedule(runner.id, current.id);
+  const draft = await post(athlete, '/preview', goal, 200);
+  const preview = draft.text.match(/name="preview" value="([^"]+)"/)![1];
+  await post(a, toggle, { enabled: 'false', revision: 1 });
+  await post(a, toggle, { enabled: 'true', revision: 1 }, 409);
+  await post(a, path, { revision: 1, full_name: 'Stale', source_url: '', km: 10 }, 409);
+  await post(athlete, '/goals', { preview }, 409);
+  await post(athlete, '/preview', goal, 400);
+  await post(athlete, '/preview', { ...goal, goal: current.id, day: add(now, 101) }, 400);
+  await athlete.get('/settings?new=1').expect((res) => assert.doesNotMatch(res.text, /value="district-10k"/));
+  await athlete.get('/settings').expect(/Keep current schedule/);
+  await onboard(athlete, { ...goal, goal: current.id, target: '00:52:30' });
+  assert.equal((await active(runner.id)).template, template);
+  assert.deepEqual(await schedule(runner.id, current.id), original);
+  await post(a, toggle, { enabled: 'true', revision: 2 });
+  await athlete.get('/settings?new=1').expect(/value="district-10k"/);
+});

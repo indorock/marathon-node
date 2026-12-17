@@ -1,0 +1,65 @@
+<%- include('head') %>
+<a class="back-plans" href="/admin/plans#plan-<%= encodeURIComponent(plan.name) %>">← Training plans</a>
+<div class="row plan-heading">
+  <h1>Edit training plan</h1>
+  <strong><%= plan.weeks.length %> weeks · <%= plan.distance/1000 %> km</strong>
+</div>
+<% if(saved){ %><p class="notice" role="status">Changes saved. Existing scheduled workouts are unchanged.</p><% } %>
+<form method="post" class="plan-editor" action="<%= planPath(plan.name) %>">
+  <%- include('csrf') %>
+  <input type="hidden" name="revision" value="<%= plan.revision %>">
+  <section>
+    <div class="row"><h2>Plan details</h2><small><%= plan.name %></small></div>
+    <label>Plan name<input name="full_name" value="<%= plan.full_name %>" required maxlength="240"></label>
+    <div class="plan-fields">
+      <label>Distance in km<input name="km" type="number" step=".001" min=".1" max="1000" required value="<%= plan.distance/1000 %>"></label>
+      <label>Source URL (optional)<input name="source_url" type="url" pattern="https?://.+" maxlength="2048" value="<%= plan.source_url %>"></label>
+    </div>
+    <label><input type="checkbox" name="enabled" <%= plan.enabled?'checked':'' %>>Enabled for new goals</label>
+    <small>Changes to workouts apply to new schedules. Plan names and workout guides update for everyone using the plan.</small>
+  </section>
+  <section>
+    <div class="row"><h2>Weekly schedule</h2><a href="#guides">Workout guides ↓</a></div>
+    <p>Each week counts back from race day. Start a description with a distance or duration, such as “5 km easy” or “30 min easy”, to include it in training totals.</p>
+    <% plan.weeks.forEach((week,i)=>{ %>
+      <details class="plan-week" <%= i===0?'open':'' %>>
+        <summary>Week <%= i+1 %> <small><%= i===plan.weeks.length-1?'Race week':week.days.filter(d=>d.activity_type!=='rest').length+' sessions' %></small></summary>
+        <% week.days.forEach((day,j)=>{
+          const key=i+'_'+j;
+          const last=i===plan.weeks.length-1 && j===week.days.length-1;
+          const prefix='Week '+(i+1)+' day '+(j+1);
+        %>
+          <div class="plan-day">
+            <strong>Day <%= j+1 %></strong>
+            <select name="type_<%= key %>" aria-label="<%= prefix %> type">
+              <% for(const type of last?new Set([day.activity_type,'race']):types){ %>
+                <option value="<%= type %>" <%= type===day.activity_type?'selected':'' %>><%= type %></option>
+              <% } %>
+            </select>
+            <input name="day_<%= key %>" aria-label="<%= prefix %> description" value="<%= day.description %>" required maxlength="1000">
+          </div>
+          <% if(last && day.activity_type!=='race'){ %>
+            <small>The imported final day is marked as <%= day.activity_type %>. Athletes always get a race on this day.</small>
+          <% } %>
+        <% }) %>
+      </details>
+    <% }) %>
+  </section>
+  <section id="guides">
+    <h2>Workout guides</h2>
+    <p>These explanations appear when an athlete selects a workout. Leave a field blank to use the standard guidance.</p>
+    <% types.forEach((type,i)=>{ %>
+      <details>
+        <summary><%= type %></summary>
+        <label><span class="sr"><%= type %> guide</span>
+          <textarea name="guide_<%= i %>" maxlength="5000" rows="5"><%= plan.info.find(item=>item.type===type)?.description %></textarea>
+        </label>
+      </details>
+    <% }) %>
+  </section>
+  <div class="row plan-save">
+    <a href="/admin/plans#plan-<%= encodeURIComponent(plan.name) %>">Cancel</a>
+    <button>Save changes</button>
+  </div>
+</form>
+</main></body></html>
