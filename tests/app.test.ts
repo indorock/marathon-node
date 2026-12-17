@@ -369,7 +369,8 @@ test('separate Strava permissions and athlete consent gate transient matches and
   await a.get('/strava/callback').query(query).expect(303);
   process.env.STRAVA_COMPARISON_AGREEMENT = 'approved';
   assert.equal((await overview(1, now, g)).stats[0].meters, 5000);
-  await pool.query('UPDATE connections SET comparison=true WHERE athlete=1');
+  await post(b, '/strava/comparison', { comparison: 'yes' }, 404);
+  await post(a, '/strava/comparison', { comparison: 'yes' });
   const snapshot = await overview(1, now, g);
   assert.equal(snapshot.stats[0].meters, 8100);
   assert.ok(snapshot.log.some((x) => x.id < 0 && x.excluded));
@@ -378,10 +379,313 @@ test('separate Strava permissions and athlete consent gate transient matches and
   await post(a, '/cached/' + -imported.id, { action: 'exclude' });
   await post(a, '/strava/sync');
   assert.equal((await overview(1, now, g)).stats[0].meters, 5000);
-  await a.get('/activities').expect(/Private plan comparison is on/);
+  await a.get('/activities').expect(/Turn off plan comparison/);
+  await post(a, '/strava/comparison', { comparison: 'no' });
+  const disabled = await overview(1, now, g);
+  assert.equal(disabled.compare, false);
+  assert.equal(disabled.log.length, 4);
   await post(a, '/strava/disconnect');
   delete process.env.STRAVA_COMPARISON_AGREEMENT;
   assert.equal((await overview(1, now, g)).log.length, 2);
+});
+test('Strava imports into the run log on connect and lets the athlete confirm a workout without analytics', async (t) => {
+  const athlete = request.agent(app);
+  await login(athlete, 'Import tester');
+  await onboard(athlete, { display: 'Import tester' });
+  const [{ id: uid }] = await rows("SELECT id FROM athletes WHERE google_sub='Import tester'");
+  const goal = await active(uid);
+  const [workout, future] = await schedule(uid, goal.id);
+  await post(athlete, '/workout/' + workout.id, {
+    day: now,
+    description: 'Morning easy',
+    kind: 'easy',
+    meters: 6200,
+    seconds: 1900,
+    status: 'planned',
+  });
+  const connect = await post(athlete, '/strava/connect');
+  const state = new URL(connect.headers.location).searchParams.get('state');
+  const activity = {
+    id: 7001,
+    distance: 6200,
+    moving_time: 1900,
+    sport_type: 'TrailRun',
+    start_date: new Date().toISOString(),
+  };
+  let removed = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/oauth/token'))
+      return Response.json({
+        athlete: { id: 998 },
+        access_token: 'token',
+        refresh_token: 'refresh',
+        expires_at: Date.now() / 1000 + 3600,
+      });
+    if (url.endsWith('/oauth/deauthorize')) return Response.json({});
+    const params = new URL(url).searchParams;
+    assert.ok(Number(params.get('after')) < Date.parse(add(now, -119)) / 1000);
+    if (removed) return Response.json([]);
+    if (params.get('page') === '1')
+      return Response.json([activity, { ...activity, id: 7002, sport_type: 'Ride' }]);
+    if (params.get('page') === '2')
+      return Response.json([
+        { ...activity, id: 7003, sport_type: 'VirtualRun', start_date: add(now, -80) + 'T14:00:00Z' },
+        { ...activity, id: 7004, start_date: add(now, -120) + 'T14:00:00Z' },
+      ]);
+    return Response.json([]);
+  });
+  await athlete.get('/strava/callback').query({ state, code: 'abc', scope: 'activity:read' }).expect(303);
+  const imported = await overview(uid, now, goal);
+  assert.deepEqual(
+    imported.log.map((r) => r.source_id),
+    ['7001', '7003'],
+  );
+  assert.equal(imported.trainingLog.length, 0);
+  assert.equal(imported.stats[0].done.length, 0);
+  const cache = -imported.log[0].id;
+  await athlete
+    .get('/activities')
+    .expect(/Link and mark done/)
+    .expect((r) => assert.equal(r.text.match(/View on Strava/g)?.length, 2));
+  await athlete.get('/calendar').expect(/Strava · 6.2 km/);
+  await athlete.get('/').expect(/Strava · 6.2 km/);
+  await a.get('/activities').expect((r) => assert.doesNotMatch(r.text, /activities\/7001/));
+  await post(athlete, '/strava/comparison', { comparison: 'yes' }, 403);
+  const confirm = '/cached/' + cache + '/confirm';
+  await post(a, confirm, { action: 'confirm', workout: workout.id }, 404);
+  await post(athlete, confirm, { action: 'confirm', workout: future.id }, 404);
+  await post(athlete, confirm, { action: 'confirm', workout: workout.id });
+  await post(athlete, '/strava/sync');
+  const linked = await overview(uid, now, goal);
+  assert.equal(linked.log.length, 2);
+  assert.equal(linked.log[0].workout, workout.id);
+  assert.equal(linked.stats[0].done.length, 1);
+  assert.equal(linked.stats[0].meters, 0);
+  await athlete.get('/calendar').expect(/Morning easy · done/);
+  await athlete
+    .get('/')
+    .expect(/Completed sessions for/)
+    .expect(/1\/1 sessions/);
+  await athlete.get('/coach').expect(/1 of 1 scheduled runs completed/);
+  await post(athlete, confirm, { action: 'unlink' });
+  assert.equal((await overview(uid, now, goal)).log[0].workout, null);
+  removed = true;
+  await post(athlete, '/strava/sync');
+  assert.equal((await overview(uid, now, goal)).log.length, 0);
+  await post(athlete, '/strava/disconnect');
+  assert.equal((await schedule(uid, goal.id))[0].status, 'done');
+});
+test('authorised Strava mileage counts before linking and informs reviewable workout adjustments', async (t) => {
+  process.env.STRAVA_COMPARISON_AGREEMENT = 'approved';
+  t.after(() => {
+    delete process.env.STRAVA_COMPARISON_AGREEMENT;
+  });
+  const runner = request.agent(app);
+  await login(runner, 'Mileage');
+  await onboard(runner, { display: 'Mileage' });
+  const [{ id: uid }] = await rows("SELECT id FROM athletes WHERE google_sub='Mileage'");
+  const goal = await active(uid);
+  const [first, second] = await schedule(uid, goal.id);
+  for (const [w, km] of [
+    [first, 5],
+    [second, 10],
+  ] as const) {
+    await post(runner, '/workout/' + w.id, {
+      day: w.day,
+      kind: 'easy',
+      description: km + ' km easy run',
+      meters: km * 1000,
+      seconds: '',
+      status: 'planned',
+    });
+  }
+  await runner.get('/activities').expect(/Connect with Strava for training/);
+  const connect = await post(runner, '/strava/connect', { comparison: 'yes' });
+  const state = new URL(connect.headers.location).searchParams.get('state');
+  const run = {
+    id: 100,
+    distance: 5000,
+    moving_time: 1500,
+    sport_type: 'Run',
+    start_date: new Date().toISOString(),
+  };
+  const runs = [
+    run,
+    { ...run, id: 101, sport_type: 'VirtualRun' },
+    { ...run, id: 102, sport_type: 'TrailRun', start_date: add(now, -7) + 'T12:00:00Z' },
+  ];
+  const unexpected: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const dest = new URL(url);
+    if (dest.host !== 'www.strava.com') unexpected.push(dest.host);
+    if (dest.pathname === '/oauth/token')
+      return Response.json({
+        athlete: { id: 1100 },
+        access_token: 'fixture',
+        refresh_token: 'fixture',
+        expires_at: Date.now() / 1000 + 3600,
+      });
+    return Response.json(dest.searchParams.get('page') === '1' ? runs : []);
+  });
+  await runner.get('/strava/callback').query({ state, code: 'token', scope: 'activity:read' }).expect(303);
+  const snapshot = await overview(uid, now, goal);
+  assert.equal(snapshot.stats[0].meters, 10000);
+  assert.equal(snapshot.stats[0].seconds, 3000);
+  assert.equal(snapshot.stats[0].done.length, 1);
+  assert.equal(snapshot.stats[0].review.length, 1);
+  assert.equal(snapshot.stats[1].meters, 5000);
+  assert.equal(snapshot.stats[1].goalMeters, 0);
+  await runner
+    .get('/')
+    .expect(/10 km logged/)
+    .expect(/5 km logged/);
+  await runner
+    .get('/coach')
+    .expect(/This week you logged 10 km/)
+    .expect(/Strava runs count even without a workout link/);
+  await post(runner, '/coach', { question: 'Review my mileage' });
+  const [suggestion] = await rows("SELECT * FROM proposals WHERE athlete=$1 AND state='pending'", [uid]);
+  assert.equal(suggestion.workout, second.id);
+  assert.equal(suggestion.replacement.meters, 7000);
+  assert.match(suggestion.reason, /10 km against 5 km/);
+  assert.equal((await schedule(uid, goal.id))[1].meters, 10000);
+  runs[1].distance = 4500;
+  await post(runner, '/strava/sync');
+  await post(runner, '/proposal/' + suggestion.id, { action: 'accept' }, 409);
+  assert.equal((await overview(uid, now, goal)).stats[0].meters, 9500);
+  await post(runner, '/coach', { question: 'Review my mileage' });
+  const [fresh] = await rows("SELECT * FROM proposals WHERE athlete=$1 AND state='pending'", [uid]);
+  await post(runner, '/proposal/' + fresh.id, { action: 'accept' });
+  assert.equal((await schedule(uid, goal.id))[1].meters, 7000);
+  runs[1].distance = 5000;
+  await post(runner, '/strava/sync');
+  await post(runner, '/activities', { day: now, meters: 5000, seconds: 1500, kind: 'easy' });
+  assert.equal((await overview(uid, now, goal)).stats[0].meters, 10000);
+  await post(runner, '/strava/disconnect');
+  assert.equal((await overview(uid, now, goal)).stats[0].meters, 5000);
+  assert.deepEqual(unexpected, []);
+});
+test('consented Strava summaries guide AI proposals with provider and connection isolation', async (t) => {
+  const athlete = request.agent(app);
+  await login(athlete, 'AI summaries');
+  await onboard(athlete, { display: 'Private Name' });
+  const [{ id: uid }] = await rows("SELECT id FROM athletes WHERE google_sub='AI summaries'");
+  const goal = await active(uid);
+  const [first, next] = await schedule(uid, goal.id);
+  for (const [w, km] of [
+    [first, 5],
+    [next, 10],
+  ] as const) {
+    await post(athlete, '/workout/' + w.id, {
+      day: w.day,
+      kind: 'easy',
+      description: 'Private description',
+      meters: km * 1000,
+      seconds: '',
+      status: 'planned',
+    });
+  }
+  await pool.query(
+    "INSERT INTO connections(athlete,account,credentials,synced,comparison) VALUES($1,'private-account','secret-credentials',now(),true)",
+    [uid],
+  );
+  await pool.query(
+    `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport,device,excluded,reviewed)
+    VALUES ($1,'private-id',$2,5000,1530,'Run','private-device',false,false),
+           ($1,'excluded',$2,9700,2500,'Run',null,true,true)`,
+    [uid, now],
+  );
+  const claude = 'claude-sonnet-5-5',
+    gemini = 'gemini-3.8-flash';
+  process.env.STRAVA_COMPARISON_AGREEMENT = 'approved';
+  process.env.ANTHROPIC_API_KEY = 'fixture-claude';
+  process.env.GEMINI_API_KEY = 'fixture-gemini';
+  t.after(() => {
+    for (const k of [
+      'STRAVA_COMPARISON_AGREEMENT',
+      'STRAVA_AI_PROVIDERS',
+      'ANTHROPIC_API_KEY',
+      'GEMINI_API_KEY',
+    ])
+      delete process.env[k];
+  });
+  const calls: any[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const google = url.includes('googleapis');
+    const body = JSON.parse(String(options.body));
+    const input = JSON.parse(google ? body.contents[0].parts[0].text : body.messages[0].content);
+    calls.push({ google, input });
+    const text = JSON.stringify({
+      answer: 'Your Strava mileage is consistent. Consider a lighter day.',
+      intent: 'easier',
+    });
+    return Response.json(
+      google
+        ? { candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] }
+        : { stop_reason: 'end_turn', content: [{ type: 'text', text }] },
+    );
+  });
+  const ask = (aiModel: string, stravaContext?: string, question = 'Review my Strava mileage') =>
+    post(athlete, '/coach', { question, aiModel, stravaContext });
+  const getContext = async () =>
+    (await athlete.get('/coach').expect(200)).text.match(/name="stravaContext" value="([^"]+)"/)?.[1];
+  assert.equal(await getContext(), undefined);
+  process.env.STRAVA_AI_PROVIDERS = 'anthropic';
+  const scope = await getContext();
+  assert.ok(scope);
+  await ask(claude);
+  await ask(claude, 'old-form');
+  await post(athlete, '/coach', { question: 'Local review', stravaContext: scope });
+  await pool.query("UPDATE connections SET problem='incomplete' WHERE athlete=$1", [uid]);
+  await ask(claude, scope);
+  await pool.query('UPDATE connections SET problem=null WHERE athlete=$1', [uid]);
+  assert.equal(calls.length, 0);
+  await ask(claude, scope);
+  assert.equal(calls.length, 1);
+  const { input } = calls[0];
+  assert.equal(input.weeks.length, 4);
+  assert.deepEqual(input.weeks[0].strava, { runs: 1, meters: 5000, movingSeconds: 1530, matchedRuns: 1 });
+  assert.equal(input.weeks[0].loggedMeters, 5000);
+  assert.equal(input.weeks[0].completed, 1);
+  assert.equal(input.upcoming[0].daysFromNow, 1);
+  assert.doesNotMatch(JSON.stringify(input), /private|credentials|Berlin|fixture|9700|excluded/i);
+  assert.ok(!JSON.stringify(input).includes(scope));
+  await athlete
+    .get('/coach')
+    .expect(/Your Strava mileage is consistent/)
+    .expect(/Proposed change/);
+  const [proposal] = await rows("SELECT * FROM proposals WHERE athlete=$1 AND state='pending'", [uid]);
+  assert.equal(proposal.workout, next.id);
+  assert.equal(proposal.replacement.meters, 7000);
+  assert.equal((await schedule(uid, goal.id))[1].meters, 10000);
+  await post(athlete, '/proposal/' + proposal.id, { action: 'accept' });
+  assert.equal((await schedule(uid, goal.id))[1].meters, 7000);
+  await ask(claude, scope, 'What changed?');
+  assert.equal(calls[1].input.history.length, 1);
+  delete process.env.ANTHROPIC_API_KEY;
+  await ask(gemini, scope);
+  assert.equal(calls.length, 2);
+  process.env.STRAVA_AI_PROVIDERS = 'anthropic,gemini';
+  await ask(claude, scope);
+  assert.equal(calls.length, 2);
+  await ask(gemini, scope);
+  assert.equal(calls[2].google, true);
+  assert.deepEqual(calls[2].input.history, []);
+  assert.equal(calls[2].input.weeks[0].strava.meters, 5000);
+  await post(athlete, '/strava/comparison', { comparison: 'no' });
+  await ask(gemini, scope, 'Stale request');
+  assert.equal(calls.length, 3);
+  await ask(gemini, undefined, 'Ordinary request');
+  assert.deepEqual(calls[3].input.history, []);
+  assert.equal(calls[3].input.weeks[0].strava, undefined);
+  await post(athlete, '/strava/comparison', { comparison: 'yes' });
+  const renewed = await getContext();
+  assert.notEqual(renewed, scope);
+  await ask(gemini, renewed);
+  assert.deepEqual(calls[4].input.history, []);
+  await ask(gemini, renewed, 'I am injured');
+  assert.equal(calls.length, 5);
+  await pool.query('DELETE FROM connections WHERE athlete=$1', [uid]);
 });
 test('race API results retain signed identity, tampering falls back to manual entry and resets old sharing', async (t) => {
   const fixture = {

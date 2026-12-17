@@ -1,0 +1,3 @@
+<% for(const r of dayRuns.get(day) || []){ %>
+  <a class="day-run" href="/activities#<%= r.id<0?'strava-'+(-r.id):'run-'+r.id %>"><%= r.id<0?'Strava':r.source_id?'Watch':'Manual' %> · <%= p.distance(r.meters,user.units) %> · <%= p.duration(r.seconds) %></a>
+<% } %>

@@ -1,7 +1,7 @@
 {
-  "name": "marathon-node",
+  "name": "stride",
   "version": "1.0.0",
-  "description": "Marathon Training Countdown — Node/Express/TypeScript port",
+  "description": "Stride — race training plans, running logs and coaching",
   "type": "module",
   "main": "dist/app.js",
   "scripts": {

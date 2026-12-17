@@ -16,6 +16,7 @@ process.env.GEMINI_API_KEY = 'fixture-google';
 process.env.GOOGLE_CLIENT_ID = 'fixture-client';
 process.env.GOOGLE_CLIENT_SECRET = 'fixture-secret';
 process.env.STRAVA_CLIENT_ID = '123';
+process.env.STRAVA_COMPARISON_AGREEMENT = 'approved';
 process.env.STRAVA_CLIENT_SECRET = 'fixture-strava';
 process.env.STRAVA_TOKEN_KEY = Buffer.alloc(32, 1).toString('base64');
 let sub = 0;
@@ -66,6 +67,14 @@ try {
       ),
     );
     const login = await page.goto('/');
+    assert.equal(await page.title(), 'Stride');
+    await page.getByRole('link', { name: 'Stride', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Stride to race day' }).waitFor();
+    for (const href of ['/favicon.svg', '/favicon.ico', '/apple-touch-icon.png']) {
+      assert.equal(await page.locator('head link[href="' + href + '"]').count(), 1);
+      const icon = await context.request.get(href);
+      assert.ok(icon.ok() && icon.headers()['content-type'].startsWith('image/'));
+    }
     if (process.env.PREVIEW_DIR)
       await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'login.png' });
     assert.match(
@@ -105,6 +114,7 @@ try {
     await click('Activate goal');
     const remaining = page.getByLabel('60 days to go');
     await remaining.waitFor();
+    assert.match(await page.title(), /Berlin Marathon · Stride$/);
     assert.match(await remaining.innerText(), /8 weeks & 4 days/i);
     const logo = page.getByRole('img', { name: width === 390 ? 'Berlin Marathon' : race.name, exact: true });
     await logo.waitFor();
@@ -122,9 +132,117 @@ try {
       const policy = response!.headers()['content-security-policy'];
       if (path === '/activities') {
         assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
-        await click('Connect with Strava');
+        await click('Connect for log only');
         await page.waitForURL('https://www.strava.com/oauth/authorize?*');
-        await page.goto(path);
+        const stravaState = new URL(page.url()).searchParams.get('state')!;
+        const originalFetch = globalThis.fetch;
+        const aiCalls: any[] = [];
+        globalThis.fetch = async (input, options) => {
+          const url = new URL(String(input));
+          if (url.host === 'api.anthropic.com') {
+            aiCalls.push(JSON.parse(JSON.parse(String(options?.body)).messages[0].content));
+            const text = JSON.stringify({
+              answer: 'Your Strava run counts towards this week’s volume.',
+              intent: 'discuss',
+            });
+            return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+          }
+          assert.equal(url.host, 'www.strava.com');
+          if (url.pathname === '/oauth/token')
+            return Response.json({
+              athlete: { id: width },
+              access_token: 'fixture-token',
+              refresh_token: 'fixture-refresh',
+              expires_at: Date.now() / 1000 + 3600,
+            });
+          const run = {
+            id: 7001,
+            distance: 6200,
+            moving_time: 1900,
+            sport_type: 'Run',
+            start_date: new Date().toISOString(),
+          };
+          return Response.json(
+            url.searchParams.get('page') === '1'
+              ? [
+                  run,
+                  {
+                    ...run,
+                    id: 7002,
+                    sport_type: 'TrailRun',
+                    distance: 8200,
+                    start_date: add(today('Europe/Berlin'), -60) + 'T12:00:00Z',
+                  },
+                ]
+              : [],
+          );
+        };
+        try {
+          await page.goto(
+            '/strava/callback?state=' + encodeURIComponent(stravaState) + '&code=fixture&scope=activity:read',
+          );
+          await page.waitForURL('**/activities#recent-runs');
+          assert.equal(await page.locator('.run-entry').count(), 2);
+          await click('Refresh Strava');
+          assert.equal(await page.locator('.run-entry').count(), 2);
+          await page.goto('/calendar');
+          const todaySession = page.locator('#today details').first();
+          await todaySession.locator('summary').click();
+          await todaySession.getByLabel('Type / intensity').fill('easy');
+          await todaySession.getByLabel('Description').fill('Morning easy run');
+          await todaySession.getByLabel('Distance (m)').fill('6000');
+          await todaySession.getByRole('button', { name: 'Save workout' }).click();
+          await page.getByRole('link', { name: /Strava · 6.2 km/ }).click();
+          await page.locator('.run-entry[open]').getByRole('link', { name: 'View on Strava' }).waitFor();
+          assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+          await page.locator('.run-entry[open] select').selectOption({ index: 1 });
+          await click('Link and mark done');
+          await page.getByText('Morning easy run · done', { exact: true }).waitFor();
+          await page.locator('#log-run input[name=day]').fill(add(today('Europe/Berlin'), -2));
+          await page.locator('#log-run input[name=meters]').fill('4500');
+          await page.locator('#log-run input[name=seconds]').fill('1400');
+          await click('Add run');
+          await page.getByText('Manual', { exact: true }).waitFor();
+          assert.deepEqual(await page.locator('.run-source').allTextContents(), [
+            'Strava',
+            'Manual',
+            'Strava',
+          ]);
+          if (width === 390) {
+            await click('Turn on plan comparison');
+            await page.getByText('Strava runs count towards weekly mileage', { exact: false }).waitFor();
+            await page
+              .locator('summary')
+              .filter({ hasText: /km logged/ })
+              .first()
+              .waitFor();
+            await page.goto('/coach');
+            await click('Review mileage and next workout');
+            await page
+              .getByText('Review my mileage and adjust my next workout if needed.', { exact: false })
+              .first()
+              .waitFor();
+            assert.equal(await page.locator('[name=aiModel]').count(), 0);
+            process.env.STRAVA_AI_PROVIDERS = 'anthropic,gemini';
+            await page.reload();
+            await click('Review locally');
+            assert.equal(aiCalls.length, 0);
+            await click('Review mileage with Claude');
+            await page.getByText('Your Strava run counts', { exact: false }).first().waitFor();
+            assert.equal(aiCalls.length, 1);
+            assert.equal(aiCalls[0].weeks[0].strava.meters, 6200);
+            await page
+              .getByLabel('Ask about progress', { exact: false })
+              .fill('How does my Strava mileage compare?');
+            await page.getByLabel(/using my Strava training summary/).check();
+            await click('Ask coach');
+            assert.equal(aiCalls.length, 2);
+            assert.equal(aiCalls[1].history.length, 1);
+            await page.goto('/activities');
+          }
+        } finally {
+          globalThis.fetch = originalFetch;
+        }
       } else {
         assert.match(policy, /form-action 'self';/);
       }
@@ -312,7 +430,11 @@ try {
   }
   await b.getByRole('button', { name: 'Light mode' }).click();
   await b.locator('.plan-picker').click();
-  // A Sunday event far enough away to display an entire 16-week plan.
+  // Keep the confirmed workout on the original goal. A new race has a clean 16-week plan.
+  await b.getByRole('link', { name: 'Add a race' }).click();
+  await b.getByLabel('Race name').fill('BMW Berlin Marathon');
+  await b.getByLabel('Goal time').fill('04:00:00');
+  await b.getByLabel('City (optional)').fill('Berlin');
   const future = add(today('Europe/Berlin'), 280);
   const sunday = add(future, (7 - new Date(future).getUTCDay()) % 7);
   await b.getByLabel('Race date').fill(sunday);

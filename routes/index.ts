@@ -27,6 +27,13 @@ router.get(['/', '/calendar', '/goals/:id'], async (req, res) => {
   if (!goal) return res.redirect('/settings');
   const progress = await overview(uid, now, goal);
   const workouts = progress.plan;
+  const dayRuns = new Map<string, typeof progress.log>();
+  for (const run of progress.log) {
+    if (run.excluded && (run.id > 0 || progress.compare)) continue;
+    const entries = dayRuns.get(run.day) ?? [];
+    entries.push(run);
+    dayRuns.set(run.day, entries);
+  }
   const [template] = await rows(
     'SELECT full_name,info,jsonb_array_length(weeks) AS length FROM templates WHERE name=$1',
     [goal.template],
@@ -38,6 +45,7 @@ router.get(['/', '/calendar', '/goals/:id'], async (req, res) => {
     goal,
     days,
     workouts,
+    dayRuns,
     template,
     calendar,
     program,

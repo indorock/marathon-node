@@ -17,6 +17,7 @@ export async function testDatabase() {
   process.env.SESSION_SECRET = 'test-only-'.repeat(5);
   process.env.NODE_ENV = 'test';
   delete process.env.STRAVA_COMPARISON_AGREEMENT;
+  delete process.env.STRAVA_AI_PROVIDERS;
   for (const name of [
     'GEMINI_API_KEY',
     'ANTHROPIC_API_KEY',

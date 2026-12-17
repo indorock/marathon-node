@@ -15,5 +15,11 @@ module.exports = {
             HOST: '127.0.0.1',
             HOSTNAME: '127.0.0.1',
         },
+    }, {
+        name: 'stride-strava-worker',
+        script: './worker.ts',
+        interpreter: './node_modules/.bin/tsx',
+        exec_mode: 'fork',
+        instances: 1,
     }],
 };

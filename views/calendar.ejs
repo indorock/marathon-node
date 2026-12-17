@@ -15,10 +15,10 @@
   <% for(const day of week.days){ const list=week.entries.filter(w=>w.day===day); %>
     <div class="day <%= day===now?'today':'' %>" <%= day===now?'id=today':'' %>>
       <time datetime="<%= day %>"><%= dashboard.displayDate(day,'day') %> <%= day.slice(-2) %></time>
-      <% if(!list.length){ %>—<% } %>
+      <% if(!list.length && !dayRuns.has(day)){ %>—<% } %>
       <% for(const w of list){ %>
         <details id="w<%= w.id %>">
-          <% const status=log.some(a=>a.workout===w.id&&!a.excluded)?'done · linked':w.status; %>
+          <% const status=trainingLog.some(a=>a.workout===w.id&&!a.excluded)?'done · linked':w.status; %>
           <summary><%= w.description %><%= status==='planned'?'':' · '+status %></summary>
           <div class="workout-editor">
             <p><%= template?.info.find(x=>x.type===w.kind)?.description %></p>
@@ -27,6 +27,7 @@
           </div>
         </details>
       <% } %>
+      <% if(dayRuns.has(day)){ %><%- include('day-runs',{day}) %><% } %>
     </div>
   <% } %>
   </div>

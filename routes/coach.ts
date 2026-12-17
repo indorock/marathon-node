@@ -1,4 +1,4 @@
-import { askCoach } from '../lib/aiCoach';
+import { askCoach, canAsk, stravaConsent } from '../lib/aiCoach';
 import { coachSettings } from '../lib/models';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -41,7 +41,8 @@ coach.get('/coach', async (req, res) => {
     w,
     messages,
     volume,
-    model: !ctx.info.warning && !ctx.data.compare && !ctx.data.gap ? model : undefined,
+    model: model && !ctx.info.warning && canAsk(model, ctx.data) ? model : undefined,
+    stravaContext: stravaConsent(ctx.g, ctx.data),
   });
 });
 coach.post('/coach', async (req, res) => {
@@ -71,6 +72,7 @@ coach.post('/coach', async (req, res) => {
           initial.info.goal,
           user.units,
           Boolean(initial.pending),
+          req.body.stravaContext,
         )
       : undefined;
   await transaction(async (db) => {
@@ -112,7 +114,7 @@ coach.post('/coach', async (req, res) => {
         previous.replacement.description +
         '.';
     else if (/target|goal|realistic|pace|finish/i.test(question)) answer = info.goal + ' ' + info.action;
-    else if (/behind|progress|volume|miss|track|why/i.test(question))
+    else if (/behind|progress|volume|mileage|kilomet|distance|miss|track|why/i.test(question))
       answer = info.consistency + ' ' + info.action;
     else if (!option && question)
       answer +=
@@ -131,7 +133,7 @@ coach.post('/coach', async (req, res) => {
       answer += ' Review the change to ' + option.w.day + ' below. ' + option.reason;
     }
     await db.query(
-      'INSERT INTO messages(athlete,goal,question,answer,ai_reply,ai_provider,ai_model) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      'INSERT INTO messages(athlete,goal,question,answer,ai_reply,ai_provider,ai_model,strava_scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
       [
         uid,
         g.id,
@@ -140,10 +142,11 @@ coach.post('/coach', async (req, res) => {
         ai?.answer,
         ai?.provider,
         ai?.model,
+        ai?.scope,
       ],
     );
   });
-  res.redirect(303, '/coach');
+  res.redirect(303, requested ? '/coach#coach-reply' : '/coach');
 });
 coach.post('/proposal/:id', async (req, res) => {
   const uid = req.session.uid!,

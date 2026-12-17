@@ -46,7 +46,17 @@ export function safety(checkins: Check[], now: string) {
 }
 export function fingerprint(g: Goal, now: string, s: Snapshot, c: Check[]) {
   return createHash('sha256')
-    .update(JSON.stringify([g.version, now, s.plan, s.log, c, s.gap]))
+    .update(
+      JSON.stringify([
+        g.version,
+        now,
+        s.plan,
+        s.trainingLog,
+        c,
+        s.gap,
+        s.compare && s.connection.coaching_scope,
+      ]),
+    )
     .digest('hex');
 }
 export function feasibility(g: Goal, log: Activity[], now: string) {
@@ -81,11 +91,31 @@ export function feasibility(g: Goal, log: Activity[], now: string) {
     (diff(g.day, now) > 21 ? 'in two weeks.' : 'before race day.')
   );
 }
+// Compare the most recent seven days of training against work due, including
+// unlinked runs. Skip uncertain totals, races and normal distance variation.
+function volumeReview(s: Snapshot, g: Goal, now: string, units: string) {
+  if (s.gap || !g.template || now >= g.day) return;
+  const start = add(now, -6);
+  const due = s.stats.flatMap((week) => week.due).filter((w) => w.day >= start);
+  if (!due.length || due.some((w) => !w.meters || w.kind === 'race')) return;
+  const planned = due.reduce((sum, w) => sum + w.meters!, 0);
+  const actual = s.trainingLog
+    .filter((r) => !r.excluded && r.day >= start && r.day >= g.started && r.day <= now)
+    .reduce((sum, r) => sum + r.meters, 0);
+  if (actual <= planned * 1.15) return;
+  return (
+    'You logged ' +
+    distance(actual, units) +
+    ' against ' +
+    distance(planned, units) +
+    ' due over the last seven days of this plan.'
+  );
+}
 export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Athlete) {
   const due = s.stats.flatMap((x) => x.due),
     done = s.stats.flatMap((x) => x.done),
     missed = s.stats.flatMap((x) => [...x.missed, ...x.skipped]);
-  const runs = s.log.filter((a) => !a.excluded && diff(now, a.day) < 28);
+  const runs = s.trainingLog.filter((a) => !a.excluded && diff(now, a.day) < 28);
   const long = runs
     .filter((a) => a.kind === 'long' || done.some((w) => w.id === a.workout && w.kind === 'long'))
     .slice(0, 2);
@@ -98,15 +128,26 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Ath
   const latestDone = [...done].sort((a, b) => a.day.localeCompare(b.day)).at(-1);
   const comparable = s.stats.filter((w) => !w.missingDistance && w.planned > 0);
   const total = comparable.reduce((n, w) => n + w.planned, 0);
-  const volume = comparable.reduce((n, w) => n + w.meters, 0);
+  const volume = comparable.reduce((n, w) => n + w.goalMeters, 0);
+  const over = volumeReview(s, g, now, user.units);
   const consistency = [
-    total
-      ? 'Recorded ' +
-        distance(volume, user.units) +
-        ' against ' +
-        distance(total, user.units) +
-        ' due in weeks with known distances.'
+    s.stats[0].actual.length
+      ? 'This week you logged ' +
+        distance(s.stats[0].meters, user.units) +
+        ' in ' +
+        duration(s.stats[0].seconds) +
+        '.'
       : '',
+    over,
+    s.connection && !s.compare
+      ? 'Confirmed workouts count towards completion. Distance and pace comparisons use manual and watch entries only.'
+      : total
+        ? 'Recorded ' +
+          distance(volume, user.units) +
+          ' against ' +
+          distance(total, user.units) +
+          ' due in weeks with known distances.'
+        : '',
     due.length
       ? done.length + ' of ' + due.length + ' scheduled runs completed in the last four calendar weeks.'
       : 'No sessions due yet.',
@@ -146,12 +187,21 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Ath
         ? 'Race day. Check your plan and how you feel.'
         : !g.template
           ? 'Choose a matching plan or keep a manual run log.'
-          : light
-            ? 'Consider an easier session and check in again.'
-            : missed.length
-              ? 'Resume without adding missed distance.'
-              : 'Keep the next planned recovery day.');
-  return { consistency, goal: feasibility(g, s.log, now), action, warning, missed, days: diff(g.day, now) };
+          : over
+            ? 'You’re above plan. Review a lighter next session with the coach.'
+            : light
+              ? 'Consider an easier session and check in again.'
+              : missed.length
+                ? 'Resume without adding missed distance.'
+                : 'Keep the next planned recovery day.');
+  return {
+    consistency,
+    goal: feasibility(g, s.trainingLog, now),
+    action,
+    warning,
+    missed,
+    days: diff(g.day, now),
+  };
 }
 export function suggest(
   g: Goal,
@@ -164,12 +214,13 @@ export function suggest(
   selected?: number,
 ) {
   const state = safety(c, now);
+  const over = volumeReview(s, g, now, user.units);
   const pending = s.plan.filter(
     (w) =>
       w.day >= now &&
       w.status === 'planned' &&
       !['race', 'rest'].includes(w.kind) &&
-      !s.log.some((a) => a.workout === w.id && !a.excluded),
+      !s.trainingLog.some((a) => a.workout === w.id && !a.excluded),
   );
   const tomorrow = /tomorrow/i.test(question),
     interval = /interval/i.test(question);
@@ -228,12 +279,14 @@ export function suggest(
       reason: 'Stay within your reported time.',
     };
   if (
+    over ||
     state.light ||
     /easier|reduce|shorter|tired|fatigue/i.test(question) ||
     s.stats.some((x) => x.missed.length + x.skipped.length > 0)
   ) {
     const meters = w.meters ? Math.round(0.7 * w.meters) : null;
-    if (!meters) return { w, replacement: rest, reason: 'Recovery option while training load is uncertain.' };
+    if (!meters)
+      return { w, replacement: rest, reason: over || 'Recovery option while training load is uncertain.' };
     return {
       w,
       replacement: {
@@ -243,7 +296,9 @@ export function suggest(
         meters,
         seconds: null,
       },
-      reason: 'Reduce the next session to allow recovery. No catch-up distance.',
+      reason: over
+        ? over + ' Make the next run shorter and easier.'
+        : 'Reduce the next session to allow recovery. No catch-up distance.',
     };
   }
 }

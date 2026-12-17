@@ -1,4 +1,4 @@
-import { comparisonAllowed } from './strava';
+import { comparisonAllowed, logDays } from './strava';
 import { add, monday, type Workout, type Goal, schedule, active } from './plan';
 import { rows, type DB } from '../db/pg';
 export interface Run {
@@ -14,16 +14,20 @@ export interface Activity extends Run {
   excluded: boolean;
   source_id: string | null;
   reviewed: boolean;
+  sport?: string;
+  device?: string | null;
 }
 const close = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= b * tolerance;
-export function match(run: Run, plan: Workout[], log: Activity[]) {
-  const duplicate = log.find(
+function possibleDuplicate(run: Run, log: Activity[]) {
+  return log.find(
     (r) =>
       !r.excluded &&
       r.day === run.day &&
       close(run.meters, r.meters, 0.02) &&
       close(run.seconds, r.seconds, 0.05),
   );
+}
+function matchingWorkout(run: Run, plan: Workout[], log: Activity[]) {
   const candidates = plan.filter((w) => w.day === run.day && w.kind !== 'rest' && w.status !== 'skipped');
   const fits = candidates.filter(
     (w) =>
@@ -32,19 +36,22 @@ export function match(run: Run, plan: Workout[], log: Activity[]) {
       (!w.meters || close(run.meters, w.meters, 0.15)) &&
       (!w.seconds || close(run.seconds, w.seconds, 0.2)),
   );
-  const workout =
-    fits.length === 1 && !log.some((a) => a.workout === fits[0].id && !a.excluded) ? fits[0].id : null;
-  return { workout: duplicate ? null : workout, duplicate: !!duplicate };
+  return fits.length === 1 && !log.some((a) => a.workout === fits[0].id && !a.excluded) ? fits[0].id : null;
+}
+export function match(run: Run, plan: Workout[], log: Activity[]) {
+  const duplicate = !!possibleDuplicate(run, log);
+  return { workout: duplicate ? null : matchingWorkout(run, plan, log), duplicate };
 }
 export function progress(plan: Workout[], log: Activity[], now: string, gap: boolean, goal: Goal) {
   const runs = log.filter((a) => !a.excluded);
   return Array.from({ length: 4 }, (_, i) => {
     const start = add(monday(now), -7 * i),
       end = add(start, 6);
-    const inside = (w: { day: string }) =>
-      w.day >= start && w.day <= end && w.day <= now && w.day >= goal.started && w.day <= goal.day;
-    const due = plan.filter((w) => inside(w) && w.kind !== 'rest');
-    const actual = runs.filter(inside);
+    const thisWeek = (w: { day: string }) => w.day >= start && w.day <= end && w.day <= now;
+    const inGoal = (w: { day: string }) => w.day >= goal.started && w.day <= goal.day;
+    const due = plan.filter((w) => thisWeek(w) && inGoal(w) && w.kind !== 'rest');
+    // Weekly mileage belongs to the athlete, even when a plan starts midweek.
+    const actual = runs.filter(thisWeek);
     const done = due.filter((w) => w.status === 'done' || runs.some((a) => a.workout === w.id));
     const missed = due.filter((w) => !done.includes(w) && w.day < now && w.status !== 'skipped');
     return {
@@ -60,6 +67,7 @@ export function progress(plan: Workout[], log: Activity[], now: string, gap: boo
       long: due.filter((w) => w.kind === 'long').length,
       longDone: done.filter((w) => w.kind === 'long').length,
       meters: actual.reduce((n, a) => n + a.meters, 0),
+      goalMeters: actual.filter(inGoal).reduce((n, a) => n + a.meters, 0),
       seconds: actual.reduce((n, a) => n + a.seconds, 0),
       planned: due.reduce((n, w) => n + (w.meters || 0), 0),
       duration: due.reduce((n, w) => n + (w.seconds || 0), 0),
@@ -70,30 +78,36 @@ export function progress(plan: Workout[], log: Activity[], now: string, gap: boo
 }
 export async function overview(uid: number, now: string, goal: Goal, db?: DB) {
   const plan = await schedule(uid, goal.id, db);
-  const log = await rows<Activity>(
-    'SELECT * FROM activities WHERE athlete=$1 AND day>=$2 ORDER BY day DESC,id DESC',
-    [uid, add(now, -120)],
+  const firstDay = add(now, 1 - logDays);
+  const recorded = await rows<Activity>(
+    'SELECT * FROM activities WHERE athlete=$1 AND day BETWEEN $2 AND $3 ORDER BY day DESC,id DESC',
+    [uid, firstDay, now],
     db,
   );
   const [connection] = await rows(
-    'SELECT synced,problem,comparison FROM connections WHERE athlete=$1',
+    'SELECT synced,problem,comparison,coaching_scope FROM connections WHERE athlete=$1',
     [uid],
     db,
   );
   const compare = Boolean(comparisonAllowed() && connection?.comparison);
-  // Match at read time so cache expiry, changes and manual corrections take effect immediately.
-  if (compare) {
+  // The athlete always sees one chronological log. Only authorised runs enter analysis.
+  const log = [...recorded];
+  if (connection) {
     const cached = await rows<Activity>(
-      `SELECT -cache_id AS id,day,meters,seconds,kind,NULL AS effort,excluded,workout,reviewed,external_id AS source_id
- FROM strava_cache WHERE athlete=$1 AND expires>now() ORDER BY cache_id`,
-      [uid],
+      `SELECT -cache_id AS id,day,meters,seconds,kind,NULL AS effort,excluded,workout,reviewed,external_id AS source_id,sport,device
+ FROM strava_cache WHERE athlete=$1 AND expires>now() AND day BETWEEN $2 AND $3 ORDER BY cache_id`,
+      [uid, firstDay, now],
       db,
     );
+    // Different Strava IDs can be legitimate repeats. Pair each watch/manual
+    // entry at most once and keep explicit athlete decisions across refreshes.
+    const unpaired = [...recorded];
     for (const r of cached) {
-      if (!r.reviewed) {
-        const candidate = match(r, plan, log);
-        r.workout = candidate.workout;
-        r.excluded = candidate.duplicate;
+      if (compare && !r.reviewed) {
+        const duplicate = possibleDuplicate(r, unpaired);
+        if (duplicate) unpaired.splice(unpaired.indexOf(duplicate), 1);
+        r.workout = duplicate ? null : matchingWorkout(r, plan, log);
+        r.excluded = !!duplicate;
       }
       log.push(r);
     }
@@ -103,7 +117,16 @@ export async function overview(uid: number, now: string, goal: Goal, db?: DB) {
     connection &&
     (connection.problem || !connection.synced || Date.now() - connection.synced.getTime() > 86400000),
   );
-  return { log, plan, connection, compare, gap, stats: progress(plan, log, now, gap, goal) };
+  const trainingLog = compare ? log : recorded;
+  return {
+    log,
+    trainingLog,
+    plan,
+    connection,
+    compare,
+    gap,
+    stats: progress(plan, trainingLog, now, gap, goal),
+  };
 }
 export async function record(db: DB, uid: number, run: Run, source: string | null) {
   const goal = await active(uid, db);

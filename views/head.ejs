@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><%= locals.goal ? goal.name+' · ' : '' %>Marathon Countdown</title>
+  <title><%= locals.goal ? goal.name+' · ' : '' %>Stride</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
   <link rel="stylesheet" href="/css/global.css?v=<%= assetsVersion %>">
   <link rel="stylesheet" href="/css/print.css?v=<%= assetsVersion %>" media="print">
   <script src="/js/global.js?v=<%= assetsVersion %>" defer></script>
@@ -14,7 +17,7 @@
     <a class="brand" href="/">
       <svg width="37" height="30" viewBox="0 0 42 32" fill="none" stroke="currentColor" stroke-width="3.1" aria-hidden="true">
         <path d="M40 3H21A15 15 0 0 0 6 18v12M40 9H21a9 9 0 0 0-9 9v12M40 15H21a3 3 0 0 0-3 3v12" transform="translate(4 0) skewX(-14)"/>
-      </svg>Countdown
+      </svg>Stride
     </a>
     <% if(locals.user){ %>
       <div class="links">

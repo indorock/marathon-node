@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { parse } from 'csv-parse/sync';
 import { rows, transaction } from '../db/pg';
 import { Problem } from '../lib/auth';
-import { active, id, date } from '../lib/plan';
+import { active, id, date, revise, type Workout } from '../lib/plan';
 import { overview, record } from '../lib/progress';
-import { strava, comparisonAllowed } from '../lib/strava';
+import { strava, comparisonAllowed, logDays } from '../lib/strava';
 const router = Router();
 router.use(strava);
 const run = z.object({
@@ -23,18 +23,53 @@ router.get('/activities', async (req, res) => {
     goal = await active(uid);
   if (!goal) return res.redirect('/settings');
   const overviewData = await overview(uid, res.locals.now, goal);
-  const cached = await rows(
-    'SELECT external_id,day,meters,seconds,sport,device FROM strava_cache WHERE athlete=$1 AND expires>now() ORDER BY day DESC',
-    [uid],
-  );
   res.render('activities', {
     goal,
     ...overviewData,
     allowed: comparisonAllowed(),
-    cached,
+    logDays,
     removed: req.query.removed,
     support: process.env.SUPPORT_EMAIL,
   });
+});
+// A manual completion is an athlete edit. Only the temporary reference lives with the import.
+router.post('/cached/:id/confirm', async (req, res) => {
+  const uid = req.session.uid!,
+    cache = id.parse(req.params.id);
+  const unlink = z.enum(['confirm', 'unlink']).parse(req.body.action) === 'unlink';
+  const wid = unlink ? null : id.parse(req.body.workout);
+  await transaction(async (db) => {
+    await db.query('SELECT id FROM athletes WHERE id=$1 FOR UPDATE', [uid]);
+    const [w] = !wid
+      ? []
+      : await rows<Workout>(
+          `SELECT w.* FROM workouts w JOIN goals g ON w.goal=g.id
+       WHERE w.athlete=$1 AND w.id=$2 AND g.active AND w.kind!='rest'
+       AND w.status IN ('planned','done') AND w.day<=$3 FOR UPDATE OF w`,
+          [uid, wid, res.locals.now],
+          db,
+        );
+    if (wid && !w) throw new Problem('Workout unavailable.', 404);
+    const updated = await rows(
+      `UPDATE strava_cache SET reviewed=true,excluded=false,workout=$3
+       WHERE athlete=$1 AND cache_id=$2 AND expires>now() RETURNING cache_id`,
+      [uid, cache, wid],
+      db,
+    );
+    if (!updated.length) throw new Problem('Activity unavailable.', 404);
+    if (w?.status === 'planned') {
+      const { day, kind, description, meters, seconds } = w;
+      await revise(
+        db,
+        uid,
+        w.id,
+        { day, kind, description, meters, seconds },
+        'done',
+        'Athlete confirmed completion',
+      );
+    }
+  });
+  res.redirect(303, '/activities#strava-' + cache);
 });
 router.post('/cached/:id', async (req, res) => {
   if (!comparisonAllowed()) throw new Problem('Comparison unavailable', 403);
@@ -53,7 +88,7 @@ router.post('/cached/:id', async (req, res) => {
     );
     if (!updated.length) throw new Problem('Activity or workout unavailable.', 404);
   });
-  res.redirect(303, '/activities');
+  res.redirect(303, '/activities#strava-' + cache);
 });
 router.post('/activities', async (req, res) => {
   const uid = req.session.uid!;

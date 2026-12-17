@@ -22,6 +22,9 @@
         <% } %>
       </select>
     <p>Athletes choose whether to use the selected model for each question. Earlier conversations stay with their original provider.</p>
+    <% if(active){ %>
+      <p><small>Strava summaries · <%= stravaProviderAllowed(active.provider)?'Available with athlete consent for '+active.company:'Local coaching only for this provider' %></small></p>
+    <% } %>
     <button>Save model</button>
   </form>
 </section>

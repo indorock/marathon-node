@@ -1605,3 +1605,54 @@ meter.planned::-moz-meter-bar {
     padding-inline: 6px;
   }
 }
+
+.run-entry > summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 14px 104px 76px 100px 94px 1fr;
+  gap: 6px 12px;
+  padding: 6px 0;
+}
+.run-entry > summary::before {
+  content: '▸';
+  color: var(--blue);
+}
+.run-entry[open] > summary::before {
+  content: '▾';
+}
+.run-entry .run-status,
+.run-entry .run-source {
+  color: var(--sub);
+}
+.run-entry .run-status {
+  font-weight: 400;
+}
+.day-run {
+  display: block;
+  margin: 6px 0;
+  font-size: 14px;
+}
+.calendar-days:has(details[open]) .day > :is(details, .day-run) {
+  grid-column: 2;
+}
+.guide .day-run:last-of-type {
+  margin-bottom: 16px;
+}
+@media (max-width: 760px) {
+  .run-entry > summary {
+    grid-template-columns: 12px 1fr auto auto;
+    font-size: 15px;
+    column-gap: 8px;
+  }
+  .run-entry .run-source {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .run-entry .run-status {
+    grid-column: 3 / -1;
+    text-align: right;
+  }
+  .day-run {
+    grid-column: 2;
+  }
+}

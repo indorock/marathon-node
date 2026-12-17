@@ -2,20 +2,37 @@
 <h1>Coach</h1>
 <section><small><%= g.name %> · <%= Math.max(0,info.days) %> days left</small>
 <h2><%= info.action %></h2><p><%= info.consistency %></p>
+<% if(data.compare){ %>
+  <form method="post" action="/coach"><%- include('csrf') %>
+    <input type="hidden" name="question" value="Review my mileage and adjust my next workout if needed.">
+    <% if(model){ %>
+      <input type="hidden" name="stravaContext" value="<%= stravaContext %>">
+      <p><small>By choosing <%= model.label %>, you confirm you’re 18 or older and agree to share four weeks of training totals including Strava, your goal assessment, upcoming workouts and up to four previous exchanges with <%= model.company %> (<%= model.id %>).</small></p>
+      <div class="actions">
+        <button name="aiModel" value="<%= model.id %>">Review mileage with <%= model.label %></button>
+        <button class="quiet">Review locally</button>
+      </div>
+    <% }else{ %>
+      <button>Review mileage and next workout</button>
+    <% } %>
+  </form>
+  <p><small>Strava runs count even without a workout link. You approve any change before it takes effect.</small></p>
+<% } %>
 <h3>Target · <%= p.duration(g.target) %></h3><p><%= info.goal %></p>
 <small>Plan calculations and safety checks run locally. For pain or injury, consult a health professional.</small></section>
 <section><h2>Talk through your plan</h2>
 <form method="post" action="/coach"><%- include('csrf') %>
 <label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="Why am I behind?"></textarea></label>
 <% if(model){ %>
-  <label><input type="checkbox" name="aiModel" value="<%= model.id %>"> I’m 18 or older and want <%= model.label %> to answer this question.</label>
-  <p><small><%= model.company %> (<%= model.id %>) receives your question, up to four earlier <%= model.label %> exchanges for this goal, and your goal and training summary. Leave out personal, health and Strava details. AI can make mistakes. Leave unchecked for local guidance.</small></p>
+  <% if(data.compare){ %><input type="hidden" name="stravaContext" value="<%= stravaContext %>"><% } %>
+  <label><input type="checkbox" name="aiModel" value="<%= model.id %>"> I’m 18 or older and want <%= model.label %> to answer this question<%= data.compare?' using my Strava training summary':'' %>.</label>
+  <p><small><%= model.company %> (<%= model.id %>) receives your question, up to four earlier <%= model.label %> exchanges for this goal, and your goal and training summary. Leave out personal and health details. AI can make mistakes. Leave unchecked for local guidance.</small></p>
 <% }else{ %>
-  <p><small>Local guidance active. AI is unavailable or this context stays private.</small></p>
+  <p><small><%= data.gap?'Local guidance active while Strava sync is incomplete.':info.warning?'Local guidance active for this health check-in.':'Local guidance active. AI is unavailable for this training context.' %></small></p>
 <% } %>
 <button>Ask coach</button></form>
 <details><summary>Check in with your coach</summary><%- include('check',{r:history[0]?.report,correction:null}) %></details>
-<% const author=m=>m.ai_model||(m.ai_provider==='gemini'?'Gemini':'Coach'); if(messages.length){ %><p><strong>You · </strong><%= messages[0].question %></p><p><strong><%= author(messages[0]) %> · </strong><%= messages[0].answer %></p><% } %></section>
+<% const author=m=>m.ai_model||(m.ai_provider==='gemini'?'Gemini':'Coach'); if(messages.length){ %><p id="coach-reply"><strong>You · </strong><%= messages[0].question %></p><p><strong><%= author(messages[0]) %> · </strong><%= messages[0].answer %></p><% } %></section>
 <% if(pending){ %><section><h2>Proposed change</h2>
 <% if(!w||pending.fingerprint!==key){ %><p>Plan or log changed. Ask for another option.</p><% }else{ %>
 <p><%= pending.reason %></p>

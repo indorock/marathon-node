@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Problem } from '../lib/auth';
 import { coachSettings, selectModel } from '../lib/models';
+import { stravaProviderAllowed } from '../lib/aiCoach';
 import plans, { listPlans } from './adminPlans';
 
 const admin = Router();
@@ -11,7 +12,11 @@ admin.use((_req, res, next) => {
 admin.use('/plans', plans);
 admin.get('/', listPlans);
 admin.get('/coach', async (req, res) => {
-  res.render('admin-coach', { ...(await coachSettings()), saved: req.query.saved === '1' });
+  res.render('admin-coach', {
+    ...(await coachSettings()),
+    stravaProviderAllowed,
+    saved: req.query.saved === '1',
+  });
 });
 admin.post('/coach', async (req, res) => {
   await selectModel(req.body.model);

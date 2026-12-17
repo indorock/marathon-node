@@ -38,11 +38,11 @@
       const date=dashboard.displayDate(day,'day');
       const dateNo=day.slice(-2);
       if(length && !list.length){ %>
-        <div class="session empty"><time datetime="<%= day %>"><%= date %> <b><%= dateNo %></b></time><span><%= day<goal.started?'Before plan':'Unscheduled' %></span></div>
+        <div class="session empty"><time datetime="<%= day %>"><%= date %> <b><%= dateNo %></b></time><span><% if(dayRuns.has(day)){ %><%- include('day-runs',{day}) %><% }else{ %><%= day<goal.started?'Before plan':'Unscheduled' %><% } %></span></div>
       <% }
       for(const w of list){
         const icon=dashboard.workoutIcon(w.kind);
-        const linked=log.some(a=>a.workout===w.id&&!a.excluded);
+        const linked=trainingLog.some(a=>a.workout===w.id&&!a.excluded);
         const status=linked?'done':w.status;
         const chosen=w===initial;
         const title=w.description.match(/^[\d.]+ km (easy|long|tempo) run$/i)?w.kind[0].toUpperCase()+w.kind.slice(1)+' run':w.description==='Rest'?'Rest day':w.description;
@@ -69,9 +69,10 @@
               <p><%= linked?'Linked to your run log.':status!=='planned'?'Session '+status+'.':advice.warning %></p>
             <% } %>
             <% if(w.seconds){ %><p>Duration · <%= p.duration(w.seconds) %></p><% } %>
+            <% if(dayRuns.has(day)){ %><%- include('day-runs',{day}) %><% } %>
             <div class="actions">
               <a href="/calendar#w<%= w.id %>"><%- include('icon',{name:'edit'}) %>Edit workout</a>
-              <% if(icon!=='rest'){ %><a href="/activities"><%= linked?'View runs':'Log a run' %> →</a><% } %>
+              <% if(icon!=='rest'){ %><a href="<%= linked?'/activities':'/activities#log-run' %>"><%= linked?'View runs':'Log a run' %> →</a><% } %>
             </div>
           </div>
           <% if(berlin){ %><img class="skyline" src="/images/berlin-skyline.svg" alt=""><% } %>

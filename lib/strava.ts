@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, createHmac } from 'node:
 import { z } from 'zod';
 import { rows, transaction, type DB } from '../db/pg';
 import { Problem, origin, token } from './auth';
-import { today } from './plan';
+import { add, today } from './plan';
 import { Router } from 'express';
 
 declare module 'express-session' {
@@ -12,6 +12,7 @@ declare module 'express-session' {
 }
 // Requires an operator-specific agreement covering private analysis and retained coach history.
 export const comparisonAllowed = () => process.env.STRAVA_COMPARISON_AGREEMENT === 'approved';
+export const logDays = 120;
 const base = 'https://www.strava.com';
 const tokens = z.object({ access_token: z.string(), refresh_token: z.string(), expires_at: z.number() });
 type Tokens = z.infer<typeof tokens>;
@@ -76,9 +77,11 @@ async function refresh(db: DB, uid: number, encrypted: string) {
   }
   return t.access_token;
 }
-async function recent(access: string) {
-  const after = String(Math.floor(Date.now() / 1000) - 35 * 86400);
-  const all: z.infer<typeof run>[] = [];
+async function recent(access: string, zone: string) {
+  const firstDay = add(today(zone), 1 - logDays);
+  // Fetch a buffer for time zones east of UTC, then trim by athlete-local date.
+  const after = String(Date.parse(firstDay) / 1000 - 86400);
+  const all: (z.infer<typeof run> & { day: string })[] = [];
   for (let page = 1; page <= 50; page++) {
     const batch = z
       .array(run)
@@ -89,7 +92,11 @@ async function recent(access: string) {
         ),
       );
     if (!batch.length) return all;
-    all.push(...batch.filter((a) => ['Run', 'TrailRun', 'VirtualRun'].includes(a.sport_type)));
+    for (const activity of batch) {
+      if (!['Run', 'TrailRun', 'VirtualRun'].includes(activity.sport_type)) continue;
+      const day = today(zone, new Date(activity.start_date));
+      if (day >= firstDay) all.push({ ...activity, day });
+    }
   }
   throw new Problem('Too many pages');
 }
@@ -104,7 +111,7 @@ export async function sync(uid: number, manual = false) {
     let runs;
     try {
       const access = await refresh(db, uid, c.credentials);
-      runs = await recent(access);
+      runs = await recent(access, c.zone);
     } catch (e) {
       const status = e instanceof ProviderError ? e.status : 0;
       if ([400, 401, 403].includes(status)) {
@@ -135,7 +142,7 @@ export async function sync(uid: number, manual = false) {
         [
           uid,
           r.id,
-          today(c.zone, new Date(r.start_date)),
+          r.day,
           Math.round(r.distance),
           r.moving_time,
           r.sport_type,
@@ -210,12 +217,24 @@ strava.get('/strava/callback', async (req, res) => {
     [uid, account, seal(uid, tokens.parse(data)), s.comparison && comparisonAllowed()],
   );
   if (!inserted.length) throw new Problem('Account already connected. Disconnect before switching.', 409);
-  await sync(uid);
-  res.redirect(303, '/activities');
+  const result = await sync(uid);
+  res.redirect(303, result === 'revoked' ? '/activities?removed=1' : '/activities#recent-runs');
+});
+strava.post('/strava/comparison', async (req, res) => {
+  const enabled = z.enum(['yes', 'no']).parse(req.body.comparison) === 'yes';
+  if (enabled && !comparisonAllowed()) throw new Problem('Comparison unavailable', 403);
+  const updated = await rows(
+    `UPDATE connections SET comparison=$2,
+    coaching_scope=CASE WHEN comparison<>$2 THEN gen_random_uuid() ELSE coaching_scope END
+    WHERE athlete=$1 RETURNING athlete`,
+    [req.session.uid, enabled],
+  );
+  if (!updated.length) throw new Problem('Connect to Strava first.', 404);
+  res.redirect(303, '/activities#recent-runs');
 });
 strava.post('/strava/sync', async (req, res) => {
   const result = await sync(req.session.uid!, true);
-  res.redirect(303, result === 'revoked' ? '/activities?removed=1' : '/activities');
+  res.redirect(303, result === 'revoked' ? '/activities?removed=1' : '/activities#recent-runs');
 });
 strava.post('/strava/disconnect', async (req, res) => {
   const uid = req.session.uid!;

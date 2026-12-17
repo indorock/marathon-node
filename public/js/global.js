@@ -253,16 +253,16 @@ if (sheet) {
   }
 }
 
-function openWorkout() {
-  if (!/^#w\d+$/.test(location.hash)) return;
+function openLogOrWorkout() {
+  if (!/^#(?:w|strava-|run-)\d+$/.test(location.hash)) return;
   const workout = document.getElementById(location.hash.slice(1));
   if (workout) {
     workout.open = true;
     workout.scrollIntoView({ block: 'center' });
   }
 }
-openWorkout();
-window.addEventListener('hashchange', openWorkout);
+openLogOrWorkout();
+window.addEventListener('hashchange', openLogOrWorkout);
 
 const newPlan = document.querySelector('#new-plan');
 if (newPlan) {
