@@ -1,6 +1,6 @@
 module.exports = {
     apps: [{
-        name: 'Marathon Tracker',
+        name: 'Stride Race Coaching',
         // Run the TypeScript entry directly through tsx (handles ESM
         // extensionless imports that raw `node` can't resolve).
         script: './app.ts',
