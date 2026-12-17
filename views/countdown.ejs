@@ -1,0 +1,21 @@
+<section class="countdown" data-zone="<%= user.zone %>" data-date="<%= now %>" aria-label="Race countdown">
+  <h1 class="race-name">
+    <% if(berlin){ %>
+      <span class="berlin-mark"><img width="512" height="378" src="/images/logo_2018_berlin_marathon.png" alt="<%= goal.name %>"></span>
+    <% }else{ %>
+      <%= goal.name %>
+    <% } %>
+  </h1>
+  <div class="clock">
+    <% if(days>0){ %><div class="tminus">T-Minus</div><% } %>
+    <div class="remaining" <% if(days>0){ %>role="timer" aria-label="<%= days %> <%= days===1?'day':'days' %> to go"<% } %>>
+      <%= countdown[0] %><% if(countdown.length>1){ %> <i>&amp;</i> <%= countdown[1] %><% } %>
+    </div>
+    <time datetime="<%= goal.day %>"><%= dashboard.displayDate(goal.day,'full') %></time>
+  </div>
+  <dl class="targets">
+    <div><dt>Goal time</dt><dd><%= p.duration(goal.target) %></dd></div>
+    <div><dt>Target pace</dt><dd><%= p.duration(Math.round(goal.target*p.unit(user.units)/goal.distance)).replace(/^00:/,'') %><span> / <%= user.units %></span></dd></div>
+    <div><dt>Distance</dt><dd><%= user.units==='km'?goal.distance/1000+' km':p.distance(goal.distance,user.units) %></dd></div>
+  </dl>
+</section>

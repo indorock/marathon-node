@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 148" fill="#11539a">
+  <title>Berlin skyline with Brandenburg Gate and Fernsehturm</title>
+  <defs>
+    <pattern id="windows" width="7" height="9" patternUnits="userSpaceOnUse"><rect width="3" height="5" x="1" y="2" fill="#d0e6ff"/></pattern>
+    <pattern id="lines" width="4" height="6" patternUnits="userSpaceOnUse"><rect width="4" height="2" y="4" fill="#2066ac"/></pattern>
+    <g id="tree"><path d="M-1 0v-10q-12-1-8-10-2-5 5-7 4-9 10 0 7 3 4 9 2 7-8 9v9z"/></g>
+    <g id="column"><path d="M-6 0H6v3H4l1 51h2v3H-7v-3h2l1-51h-2Z"/><path d="M-3 5v47M0 5v47" stroke="#88b9ea"/></g>
+    <g id="spire"><path d="M-8 0v-31h2v-6l-2-2h1q0-6 6-10l1-12 1 12q6 4 6 10h1l-2 2v6h2V0z"/><path stroke="#b3d6fd" stroke-width="2" d="M-4-34h8M-5-29v6m4-6v6m4-6v6"/></g>
+  </defs>
+  <circle cx="107" cy="90" r="52" fill="#ff9564"/>
+  <path d="M0 54h120m-54 9h70m-46 6h37m134 1h88m-47-5h22m70-18h86m-76 6h28" stroke="#eaf4ff" stroke-width="2"/>
+  <path fill="#bed9f5" d="M0 100V74h7v-3h20v7h9v16h8v-6h10v-9h19v12h17v-6h6v-8h8v4h12v17h14v-7h4V75h11V58h4v-5h4v4h7v43h9V88h18v-5h26v12h23v-5h48V78h10v4h5v12h11V72h16v13h10V67h17v19h8v12h22V80h17v-9h4v-9h18v32h15V81h12v10h15V71h26v66H0Z"/>
+  <path fill="#85b5e5" d="M0 83h33v9h17v10h14V86h15v15h28V89h14v15h9V85h13v23h16V81h10v19h14v-9h28v12h62V91h19v11h16v-8h22v-6h11v18h14v-5h47v-9h25V78h14l4-9 5 9h25V60h15v84H0Z"/>
+  <path d="M81 125 86 55h3l5 70zM87 35V6h1v29zm-3 0 2-17h3l2 17z"/>
+  <path d="M87 7v14" stroke="#ef6238" stroke-dasharray="3 2" stroke-width="2"/>
+  <circle cx="87.5" cy="45" r="11"/>
+  <path d="M78 39h19l2 8H76z" fill="url(#lines)"/>
+  <path d="M76 43h23M82 34h11M82 57h11M89 64l2 48" stroke="#eaf4ff" stroke-width="1.5"/>
+  <path d="M0 94h26v13h10V94h14l6-8 6 8h7v33h50v-16h15v-7h13v31H0zM402 105h38v-8h24V85h16v55h-78z" fill="#357abf"/>
+  <path d="M2 96h21v24H2zm38 1h26v29H40zm388 12h51v23h-51z" fill="url(#windows)"/>
+  <!-- Cathedral -->
+  <g transform="translate(378 131)">
+    <path d="M-34 0v-35h68V0m-53-34v-12h-2v-3h2q0-15 17-21v-6h1v-5h2v5h1v6q17 6 17 21h2v3h-2v12z"/>
+    <path d="M-16-49q0-12 14-20-8 12-7 20m4 0 4-20v20m-17 5h36v8h-36z" fill="#7dafdd"/>
+    <path d="M-15-36v-7m5 7v-7m5 7v-7m5 7v-7m5 7v-7m5 7v-7m5 7v-7" stroke-width="2" stroke="#155692"/>
+    <use href="#spire" x="-26"/><use href="#spire" x="26"/>
+    <path d="M-18-22 0-35l18 13h-36Zm4 3v15m7-15v15m7-15v15m7-15v15m7-15v15" fill="none" stroke="#b1d3f6" stroke-width="2"/>
+  </g>
+  <g fill="#347bb9">
+    <use href="#tree" x="16" y="135"/><use href="#tree" x="30" y="129"/><use href="#tree" x="72" y="130"/><use href="#tree" x="109" y="125"/><use href="#tree" x="117" y="128"/><use href="#tree" x="335" y="135"/><use href="#tree" x="420" y="132"/>
+  </g>
+  <!-- Brandenburg Gate -->
+  <g transform="translate(226 130)" fill="#093b78">
+    <path d="M-98 0v-25l-4-4h39v-7h8V0M98 0v-25l4-4H63v-7h-8V0"/>
+    <path d="M-96-23h34v20h-34zm158 0h34v20H62z" fill="url(#windows)"/>
+    <path d="M-64-56v-7l-4-3v-4h10v-7H58v7h10v4l-4 3v7zm-12 56H76v4H-76z"/>
+    <path stroke="#90bfe8" stroke-width="1.7" d="M-66-68H66M-61-64H61M-54-74H54M-44-71H44"/>
+    <use href="#column" x="-57" y="-57"/><use href="#column" x="-36" y="-57"/><use href="#column" x="-15" y="-57"/>
+    <use href="#column" x="15" y="-57"/><use href="#column" x="36" y="-57"/><use href="#column" x="57" y="-57"/>
+    <path d="M-21-76v-3h4l-2-10 4-4 2 4 2 10h3l-2-12 4-4 3 6 1-7-8-6 8 2 2-4 2 4 8-2-8 6-1 7 4-5 3 4-1 11h3l2-11 3-3 3 5-2 9h5v3z"/>
+    <path d="M-2-79 0-98l2 19M-15-87v8m9-9v9m12-9v9m9-8v8" stroke="#accff0"/>
+    <path d="M0-102v-13m-4 4h8" stroke="#093b78" stroke-width="1.4"/>
+    <circle cy="-107" r="4" fill="none" stroke="#093b78" stroke-width="1.5"/>
+  </g>
+  <g fill="#0a4081">
+    <use href="#tree" x="3" y="130"/><use href="#tree" x="21" y="139"/><use href="#tree" x="38" y="134"/><use href="#tree" x="56" y="143"/><use href="#tree" x="86" y="140"/><use href="#tree" x="104" y="136"/><use href="#tree" x="127" y="137"/>
+    <use href="#tree" x="328" y="134"/><use href="#tree" x="343" y="129"/><use href="#tree" x="355" y="144"/><use href="#tree" x="409" y="138"/><use href="#tree" x="426" y="135"/><use href="#tree" x="444" y="138"/><use href="#tree" x="461" y="129"/><use href="#tree" x="480" y="136"/>
+  </g>
+  <path fill="#093b78" d="M0 125h40l7 4h87v3h180v-3h86v-3h80v22H0z"/>
+  <path stroke="#96c9f4" d="M0 135h480m-463 4h57m23 0h32m40 0h59m-10 4h73m42-4h110M41 143h115m220 0h117"/>
+</svg>

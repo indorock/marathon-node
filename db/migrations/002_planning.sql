@@ -1,0 +1,2 @@
+ALTER TABLE races ADD COLUMN source_url text;
+ALTER TABLE goals ADD COLUMN started date DEFAULT CURRENT_DATE;

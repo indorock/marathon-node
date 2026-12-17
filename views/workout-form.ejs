@@ -1,0 +1,12 @@
+<form method="post" action="/workout/<%= w.id %>">
+  <%- include('csrf') %>
+  <%- include('edit',{w}) %>
+  <label>Status
+    <select name="status">
+      <% for(const s of ['planned','done','skipped']){ %>
+        <option <%= w.status===s?'selected':'' %>><%= s %></option>
+      <% } %>
+    </select>
+  </label>
+  <button>Save workout</button>
+</form>

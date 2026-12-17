@@ -1,0 +1,20 @@
+<%- include('head') %>
+<section class="hero">
+  <div>
+    <h1>Countdown <span>to race day</span></h1>
+    <p>Pick a race and a finish time. Follow your weekly plan and work with your coach to adjust it as you train.</p>
+    <form action="/auth/google" method="post">
+      <%- include('csrf') %>
+      <button>Continue with Google <%- include('icon',{name:'arrow'}) %></button>
+    </form>
+  </div>
+  <div class="poster" aria-hidden="true">
+    <img class="skyline" src="/images/berlin-skyline.svg" alt="">
+    <svg viewBox="0 0 480 245" fill="none">
+      <path d="M216 0C178 67 588 81 193 270" stroke="#fe8b54" stroke-width="16"/>
+      <path d="M208 0C152 63 591 84 34 270M200 0C117 69 599 80-120 270M224 0C222 67 606 77 310 270M232 0C245 60 596 80 417 270" stroke="#91beed" stroke-width="6"/>
+      <path d="M91 46H391M38 99H480M0 166H480" stroke="#fff" stroke-dasharray="3 8" stroke-opacity=".6"/>
+    </svg>
+  </div>
+</section>
+</main></body></html>

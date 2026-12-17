@@ -1,0 +1,37 @@
+<%- include('head') %>
+<h1>Administration</h1>
+<section>
+  <small>Coach settings · All athletes</small>
+  <h2>Active coaching model</h2>
+  <% if(saved){ %><p role="status">Saved. The new setting applies to the next question.</p><% } %>
+  <% if(!active && selected!=='local'){ %>
+    <p role="alert">The saved model is unavailable. Athletes receive local guidance until it becomes available or you select another model.</p>
+  <% } %>
+  <form action="/admin/coach" method="post">
+    <%- include('csrf') %>
+    <label for="active-model">Model</label>
+      <select id="active-model" name="model" required>
+        <option value="local" <%= !active?'selected':'' %>>Local guidance only</option>
+        <% for(const company of ['Anthropic','Google']){ %>
+          <optgroup label="<%= company %>">
+            <% for(const m of models.filter(m=>m.company===company)){ %>
+              <option value="<%= m.id %>" <%= m.id===active?.id?'selected':'' %> <%= m.configured?'':'disabled' %>><%= m.id %><%= m.configured?'':' · Key missing' %></option>
+            <% } %>
+          </optgroup>
+        <% } %>
+      </select>
+    <p>Athletes choose whether to use the selected model for each question. Earlier conversations stay with their original provider.</p>
+    <button>Save model</button>
+  </form>
+</section>
+<section>
+  <h2>Provider keys</h2>
+  <% for(const company of ['Anthropic','Google']){ %>
+    <div class="row day-status">
+      <p><strong><%= company %></strong> · <code><%= company==='Anthropic'?'ANTHROPIC_API_KEY':'GEMINI_API_KEY' %></code></p>
+      <span><%= models.some(m=>m.company===company && m.configured)?'Configured':'Missing' %></span>
+    </div>
+  <% } %>
+  <small>Key status indicates presence only. Change keys in the server environment and restart the app. Model changes take effect immediately.</small>
+</section>
+</main></body></html>

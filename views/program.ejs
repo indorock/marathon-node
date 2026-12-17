@@ -1,0 +1,94 @@
+<%
+  const {week,weeks,index,current,length}=program;
+  const first=weeks[0];
+  const initial=week.entries.find(w=>w.day===now) || week.entries.find(w=>w.day>now && w.kind!=='rest') || week.entries.find(w=>w.kind!=='rest') || week.entries[0];
+  const target=i=>i===current?'/':'/?week='+weeks[i].start;
+%>
+<div id="program" class="program-title">
+  <div class="program-caption">
+    <h2><%= length && week.number?'Week '+week.number:'Schedule' %><% if(length && week.number){ %> <span>of <%= length %></span><% } %></h2>
+    <% if(weeks.length>1){ %><div class="paging">
+      <% if(index>0){ %><a href="<%= target(index-1) %>" aria-label="Previous week"><%- include('icon',{name:'prev'}) %></a>
+      <% }else{ %><button aria-label="Previous week" disabled><%- include('icon',{name:'prev'}) %></button><% } %>
+      <strong><%= dashboard.displayDate(week.start) %> – <%= dashboard.displayDate(week.end) %></strong>
+      <% if(index+1<weeks.length){ %><a href="<%= target(index+1) %>" aria-label="Next week"><%- include('icon',{name:'next'}) %></a>
+      <% }else{ %><button aria-label="Next week" disabled><%- include('icon',{name:'next'}) %></button><% } %>
+    </div><% } %>
+  </div>
+  <% if(template){ %><a class="plan-picker" href="/settings#training-plan"><%= template.full_name %> <%- include('icon',{name:'edit'}) %></a><% } %>
+  <a class="calendar-link" href="/calendar"><%- include('icon',{name:'calendar'}) %>Full calendar</a>
+</div>
+<% if(weeks.length>1){ %>
+<div class="week-strip" aria-label="Training weeks" role="group">
+  <% weeks.forEach((item,i)=>{ %>
+    <a href="<%= target(i) %>" aria-label="<%= item.number?'Week '+item.number:'Week of '+dashboard.displayDate(item.start) %>" <%= i===index?'aria-current=page':'' %> class="<%= item.days.includes(now)?'this-week':'' %>"><%= item.number??dashboard.displayDate(item.start) %></a>
+  <% }) %>
+  <% if(index!==current){ %><a class="reset-week" href="/"><%= weeks[current].days.includes(now)?'Today':'Back' %></a><% } %>
+</div>
+<% } %>
+<% if(advice.warning){ %><p class="notice" role="alert"><%= advice.warning %> <a href="/coach">Check in</a></p>
+<% }else if(!length){ %><p class="notice">Race only · <a href="/settings#training-plan">Choose a training plan</a> or <a href="/activities">log a run</a>.</p>
+<% }else if(first.entries[0]?.day>now){ %><p class="notice">Training starts <%= dashboard.displayDate(first.entries[0].day,'full') %>. Here’s a preview of your plan.</p>
+<% } %>
+<div class="training">
+  <div class="sheet">
+    <% for(const day of week.days){
+      const list=week.entries.filter(w=>w.day===day);
+      const today=day===now;
+      const date=dashboard.displayDate(day,'day');
+      const dateNo=day.slice(-2);
+      if(length && !list.length){ %>
+        <div class="session empty"><time datetime="<%= day %>"><%= date %> <b><%= dateNo %></b></time><span><%= day<goal.started?'Before plan':'Unscheduled' %></span></div>
+      <% }
+      for(const w of list){
+        const icon=dashboard.workoutIcon(w.kind);
+        const linked=log.some(a=>a.workout===w.id&&!a.excluded);
+        const status=linked?'done':w.status;
+        const chosen=w===initial;
+        const title=w.description.match(/^[\d.]+ km (easy|long|tempo) run$/i)?w.kind[0].toUpperCase()+w.kind.slice(1)+' run':w.description==='Rest'?'Rest day':w.description;
+        const guide=template?.info.find(x=>x.type===w.kind)?.description;
+    %>
+      <div class="entry">
+        <button type="button" class="session <%= icon %>" aria-controls="guide-<%= w.id %>" aria-pressed="<%= chosen %>">
+          <time datetime="<%= day %>"><%= date %> <b><%= dateNo %></b></time>
+          <%- include('icon',{name:icon}) %>
+          <span class="session-name"><%= title %>
+            <% if(today){ %><em>Today</em><% } %>
+            <% if(status!=='planned'){ %><small><%= status==='done'?'✓ Done':'Skipped' %></small><% } %>
+          </span>
+          <strong><%= w.kind==='rest'?'—':w.meters!=null?p.distance(w.meters,user.units):w.seconds?p.duration(w.seconds):'—' %></strong>
+          <%- include('icon',{name:'next'}) %>
+        </button>
+        <article class="guide" id="guide-<%= w.id %>" <%= chosen?'':'hidden' %>>
+          <div class="guide-copy">
+            <div class="eyebrow"><%= today?'Today':dashboard.displayDate(day,'day') %> · <%= dashboard.displayDate(day) %></div>
+            <h3><%= title %></h3>
+            <% if(!advice.warning && !linked && status==='planned'){ %>
+              <p><%= guide || (w.kind==='rest'?'No run scheduled. Take the day off and check in with your coach if you want to adjust the week.':w.kind==='race'?'Your goal is '+p.duration(goal.target)+'.':'Follow the session as planned or edit it to fit your day.') %></p>
+            <% }else{ %>
+              <p><%= linked?'Linked to your run log.':status!=='planned'?'Session '+status+'.':advice.warning %></p>
+            <% } %>
+            <% if(w.seconds){ %><p>Duration · <%= p.duration(w.seconds) %></p><% } %>
+            <div class="actions">
+              <a href="/calendar#w<%= w.id %>"><%- include('icon',{name:'edit'}) %>Edit workout</a>
+              <% if(icon!=='rest'){ %><a href="/activities"><%= linked?'View runs':'Log a run' %> →</a><% } %>
+            </div>
+          </div>
+          <% if(berlin){ %><img class="skyline" src="/images/berlin-skyline.svg" alt=""><% } %>
+        </article>
+      </div>
+    <% } } %>
+    <% if(length){ %><div class="week-total"><span>Total weekly distance</span><strong><%= p.distance(week.meters,user.units) %><%= week.partial?' + unknown':'' %></strong></div><% } %>
+  </div>
+  <div class="side">
+    <div class="guide-slot" aria-live="polite"></div>
+    <aside class="coach-note">
+      <div class="row"><h3>Coach’s notes</h3><a href="/coach" aria-label="Discuss your plan with the coach">Ask coach <%- include('icon',{name:'arrow'}) %></a></div>
+      <p><%= advice.action %></p><p><%= advice.goal %></p>
+    </aside>
+  </div>
+</div>
+<div class="plan-footer">
+  <% if(template){ %><a class="mobile-plan" href="/settings#training-plan"><%= template.full_name %> <%- include('icon',{name:'edit'}) %></a><% } %>
+  <% if(goal.source_url){ %><span><%- include('source',{url:goal.source_url}) %></span><% } %>
+</div>

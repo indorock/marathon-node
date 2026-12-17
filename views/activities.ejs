@@ -1,0 +1,24 @@
+<%- include('head') %>
+<h1>Run log</h1>
+<section><h2>Log a run</h2><form method="post" action="/activities"><%- include('csrf') %><%- include('run',{run:{day:now}}) %><button>Add run</button></form>
+<details><summary>Import watch CSV</summary><p>Choose your own running data from your watch or training diary. Use the header below, dates like 2027-01-31 and unique IDs. Up to 200 rows.</p>
+<form action="/activities" method="post"><%- include('csrf') %><label>Choose file<input type="file" accept=".csv" id="csv"></label>
+<label>CSV data<textarea name="csv" rows="4" required>id,day,meters,seconds,kind,effort</textarea></label><button>Import runs</button></form></details></section>
+<%- include('progress') %>
+<section><h2>Recent runs · 120 days</h2><p>Link split runs to the same workout. Check likely duplicates before including them. Save without a workout to count a run as extra.</p>
+<% for(const r of log){ const linked=plan.find(w=>w.id===r.workout); %>
+<details><summary><%= r.day %> · <%= p.distance(r.meters,user.units) %> · <%= p.duration(r.seconds) %> · <%= r.excluded?'Excluded · check for duplicate':linked?.description||(r.workout?'Previous plan':r.reviewed?'Extra':'Review match') %></summary>
+<form method="post" action="<%= r.id<0?'/cached/'+(-r.id):'/activities/'+r.id %>"><%- include('csrf') %>
+<% if(r.id>0){ %><%- include('run',{run:r}) %><% }else{ %><p>Strava · edit the original on Strava and refresh to correct the details.</p><% } %>
+<label>Planned workout<select name="workout"><option value="">Unlinked</option><% for(const w of plan.filter(w=>w.day<=now&&w.kind!=='rest'&&w.status!=='skipped')){ %><option value="<%= w.id %>" <%= w.id===r.workout?'selected':'' %>><%= w.day %> · <%= w.description %></option><% } %></select></label>
+<button name="action" value="<%= r.id<0?'include':'save' %>">Save and include</button> <button class="quiet" name="action" value="exclude">Exclude</button> <% if(r.id>0){ %><button class="quiet" name="action" value="delete">Delete</button><% } %></form></details>
+<% } %></section>
+<section><h2>Strava · private activity view</h2>
+<p>With your consent we fetch the last 35 days of visible runs every six hours via Strava. Only you can see these records. <%= compare?'Private plan comparison is on.':'They stay separate from training analytics and coaching.' %> Strava data is never shared in the feed. Disconnect to revoke access and delete the cache and tokens.</p>
+<a href="https://www.strava.com/settings/apps">Manage Strava access</a> · <a href="/privacy">Privacy and support</a>
+<% if(removed&&!connection){ %><p>Local Strava credentials and cached activities deleted.<%= removed==='local'?' Please revoke access in Strava settings.':'' %></p><% } %>
+<% if(!connection){ %><form method="post" action="/strava/connect"><%- include('csrf') %><% if(allowed){ %><label><input type="checkbox" name="comparison" value="yes"> Include runs in private plan matching, progress and rules-based coaching under this installation’s separate agreement. Saved advice and plan changes remain in your history after disconnecting.</label><% } %><button>Connect with Strava</button></form>
+<% }else{ %><p>Last successful sync · <%= connection.synced?.toISOString()||'Pending' %> <%= connection.problem %></p>
+<div class="row"><form method="post" action="/strava/sync"><%- include('csrf') %><button>Refresh</button></form><form method="post" action="/strava/disconnect"><%- include('csrf') %><button class="quiet">Disconnect and delete</button></form></div>
+<% for(const r of cached){ %><p><%= r.day %> · <%= r.sport %> · <%= p.distance(r.meters,user.units) %> · <%= p.duration(r.seconds) %> <%= r.device %> · <a href="https://www.strava.com/activities/<%= r.external_id %>">View on Strava</a></p><% } %>
+<% } %></section></main></body></html>

@@ -11,11 +11,6 @@
     "resolveJsonModule": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": [
-    "app.ts",
-    "routes/**/*.ts",
-    "lib/**/*.ts",
-    "db/**/*.ts"
-  ],
+  "include": ["*.ts", "tests/**/*.ts", "routes/**/*.ts", "lib/**/*.ts", "db/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

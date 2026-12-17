@@ -16,7 +16,7 @@ export async function getAdapter(): Promise<DbAdapter> {
   if (type === 'mongodb') {
     const { MongoAdapter } = await import('./adapters/mongodb');
     const uri = process.env.MONGODB_URI ?? 'mongodb://localhost:27017';
-    _adapter = await MongoAdapter.connect(uri);
+    _adapter = await MongoAdapter.connect(uri,process.env.MONGODB_DB);
     console.log('Connected to MongoDB');
   } else {
     const { SqliteAdapter } = await import('./adapters/sqlite');

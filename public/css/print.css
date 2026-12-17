@@ -1,33 +1,76 @@
-/* Print styles for the calendar view (MD3 refresh). */
-@page { margin: 12mm; }
-
-body.calendar .appbar,
-body.calendar .credits,
-body.calendar .footer,
-body.calendar .section-head .sub { display: none !important; }
-
-body.calendar .page { padding: 0; max-width: none; }
-
-body.calendar .cal-wrap {
-  border: none; border-radius: 0; overflow: visible; background: transparent;
+header,
+button,
+form,
+.workout-editor,
+.plan-footer,
+.targets,
+.tminus,
+.countdown::after {
+  display: none !important;
 }
-
-body.calendar table.cal { min-width: 0; width: 100%; }
-
-body.calendar table.cal th,
-body.calendar table.cal td {
-  border-color: #bbb; padding: 3px 6px;
+:root,
+:root[data-theme='dark'] {
+  --paper: white;
+  --ink: black;
+  --line: #999;
+  --deep: black;
+  --sub: #333;
+  color-scheme: light;
 }
-
-body.calendar table.cal thead th {
-  position: static; background: transparent; color: #000;
+body,
+main,
+section {
+  background: white;
+  color: black;
+  padding: 0;
+  margin: 0;
+  font: 10pt/1.15 sans-serif;
 }
-
-/* Print in ink-friendly tones; keep the color-coded left border as a cue. */
-body.calendar table.cal .c-day {
-  background: transparent !important; color: #000 !important;
-  padding: 3px 6px; border-radius: 0;
+main {
+  width: 100%;
 }
-body.calendar table.cal .c-day.today { outline: 1.5px solid #000; }
-body.calendar table.cal .c-week,
-body.calendar table.cal .c-total { color: #000; }
+.countdown {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0 8pt;
+}
+.berlin-mark {
+  width: 90pt;
+  filter: none !important;
+}
+.race-name,
+.remaining,
+.program-title h2 {
+  font-size: 18pt;
+}
+.week {
+  break-inside: avoid;
+  margin: 7pt 0;
+  border-top: 1px solid;
+}
+.week > .row {
+  padding: 3pt 0;
+}
+.calendar-days,
+.calendar-days:has(details[open]) {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.day,
+.calendar-days:has(details[open]) .day {
+  display: block;
+  font: 8pt/1.1 sans-serif;
+  padding: 3pt;
+  border: 0;
+  border-left: 1px solid #bbb;
+}
+.day time {
+  font-size: 7pt;
+}
+.day details {
+  padding: 2pt 0;
+}
+.day summary {
+  font-weight: 400;
+  list-style: none;
+}

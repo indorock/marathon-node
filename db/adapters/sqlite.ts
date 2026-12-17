@@ -7,10 +7,11 @@ export class SqliteAdapter implements DbAdapter {
 
   constructor() {
     const dbPath = process.env.DB_PATH ?? path.join(process.cwd(), 'db', 'marathon.db');
-    this.db = new DatabaseSync(dbPath);
-    this.db.exec('PRAGMA journal_mode = WAL');
+    this.db = new DatabaseSync(dbPath,{readOnly:true});
     this.db.exec('PRAGMA foreign_keys = ON');
   }
+
+  async close() { this.db.close(); }
 
   async getEvent(): Promise<EventRecord | null> {
     const row = this.db

@@ -1,0 +1,11 @@
+<%- include('head') %>
+<section><small>Goal preview</small><h1><%= f.name %></h1>
+<p><%= f.day %> · <%= f.km %> km · <%= p.duration(f.target) %> · <%= p.duration(Math.round(f.target*p.unit(f.units)/(1000*f.km))).replace(/^00:/,'') %> / <%= f.units %></p>
+<h2><%= template?.full_name||'Race only' %></h2>
+<% if(!template){ %><p>No training sessions will be scheduled. You can still log activities and monitor your goal.</p><% } %>
+<% if(late){ %><p>The full plan no longer fits. The first <%= late %> days will be omitted. Review the remaining load before you start.</p><% } %>
+<% if(template){ %><p>First seven days · <%= p.distance(firstWeek,f.units) %> of known training distance, compared with your usual <%= f.weekly %> <%= f.units %>. <%= firstWeek>f.weekly*p.unit(f.units)?'Review this higher load before starting.':'' %></p><% } %>
+<p><%= conflicts %> runs outside your available days. You can move them on the calendar.</p>
+<p>This becomes your active goal. Other goals and completed sessions stay saved. Changing date, distance or plan replaces upcoming sessions, including edits. Editing race details resets discovery and follows and makes earlier posts private.</p>
+<details open><summary>First seven days of the remaining plan</summary><% for(const w of plan.slice(0,7)){ %><p><%= w.day %> · <%= w.description %></p><% } %></details>
+<form method="post" action="/goals"><%- include('csrf') %><input type="hidden" name="preview" value="<%= nonce %>"><button>Activate goal</button> <a href="/settings<%= f.goal?'?edit='+f.goal:'?new=1' %>">Go back</a></form></section></main></body></html>

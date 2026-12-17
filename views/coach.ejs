@@ -1,0 +1,31 @@
+<%- include('head') %>
+<h1>Coach</h1>
+<section><small><%= g.name %> · <%= Math.max(0,info.days) %> days left</small>
+<h2><%= info.action %></h2><p><%= info.consistency %></p>
+<h3>Target · <%= p.duration(g.target) %></h3><p><%= info.goal %></p>
+<small>Plan calculations and safety checks run locally. For pain or injury, consult a health professional.</small></section>
+<section><h2>Talk through your plan</h2>
+<form method="post" action="/coach"><%- include('csrf') %>
+<label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="Why am I behind?"></textarea></label>
+<% if(model){ %>
+  <label><input type="checkbox" name="aiModel" value="<%= model.id %>"> I’m 18 or older and want <%= model.label %> to answer this question.</label>
+  <p><small><%= model.company %> (<%= model.id %>) receives your question, up to four earlier <%= model.label %> exchanges for this goal, and your goal and training summary. Leave out personal, health and Strava details. AI can make mistakes. Leave unchecked for local guidance.</small></p>
+<% }else{ %>
+  <p><small>Local guidance active. AI is unavailable or this context stays private.</small></p>
+<% } %>
+<button>Ask coach</button></form>
+<details><summary>Check in with your coach</summary><%- include('check',{r:history[0]?.report,correction:null}) %></details>
+<% const author=m=>m.ai_model||(m.ai_provider==='gemini'?'Gemini':'Coach'); if(messages.length){ %><p><strong>You · </strong><%= messages[0].question %></p><p><strong><%= author(messages[0]) %> · </strong><%= messages[0].answer %></p><% } %></section>
+<% if(pending){ %><section><h2>Proposed change</h2>
+<% if(!w||pending.fingerprint!==key){ %><p>Plan or log changed. Ask for another option.</p><% }else{ %>
+<p><%= pending.reason %></p>
+<% for(const item of [w,pending.replacement]){ %><p><strong><%= item===w?'Current':'Proposed' %></strong> · <%= item.day %> · <%= item.description %> · <%= item.kind %> · <%= p.distance(item.meters,user.units) %> · <%= item.seconds==null?'Duration unknown':p.duration(item.seconds) %></p><% } %>
+<p>Weekly volume · <%= volume %></p>
+<form action="/proposal/<%= pending.id %>" method="post"><%- include('csrf') %><button name="action" value="accept">Accept change</button> <button class="quiet" name="action" value="decline">Decline</button></form>
+<details><summary>Edit proposal</summary><form action="/proposal/<%= pending.id %>" method="post"><%- include('csrf') %><%- include('edit',{w:pending.replacement}) %><button name="action" value="edit">Preview edit</button></form></details>
+<% } %>
+<form method="post" action="/coach"><%- include('csrf') %><button class="quiet" name="alternate" value="yes">Another option</button></form>
+</section><% } %>
+<section><details><summary>Past check-ins</summary>
+<% for(const c of history){ %><details><summary><%= c.day %> · Fatigue <%= c.report.fatigue %>/10 <%= c.report.injury?'· Injury':'' %></summary><%- include('check',{r:c.report,correction:c.id}) %></details><% } %></details>
+<h2>Conversation history</h2><% for(const m of messages.slice(1)){ %><p><strong>You · </strong><%= m.question %></p><p><strong><%= author(m) %> · </strong><%= m.answer %></p><% } %></section></main></body></html>

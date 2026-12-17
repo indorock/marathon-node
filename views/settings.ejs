@@ -1,0 +1,33 @@
+<%- include('head') %>
+<h1><%= goal?'Edit goal':'Choose your race' %></h1>
+<% if(goals.length){ %><section><div class="row"><h2>Saved goals</h2><a href="/settings?new=1">Add a race</a></div>
+<% for(const g of goals){ %><p><a href="/goals/<%= g.id %>"><%= g.name %> · <%= g.day %></a> <%= g.active?'· Active':'' %> · <a href="/settings?edit=<%= g.id %>">Edit &amp; activate</a></p><% } %></section><% } %>
+<form method="post" action="/preview" id="goal">
+<%- include('csrf') %>
+<% if(goal){ %><input name="goal" type="hidden" value="<%= goal.id %>"><% } %>
+<section><h2>Race details</h2>
+<p>Search by name or enter the details yourself. Check provisional dates with the organiser.</p>
+<label>Race name<input required maxlength="160" autocomplete="off" name="name" value="<%= goal?.name %>"></label>
+<div id="results" aria-live="polite"></div><small><%- include('source',{url:goal?.source_url}) %></small>
+<input type="hidden" name="signature" value="<%= signature %>">
+<% for(const key of ['provider_id','source_url']){ %><input type="hidden" name="<%= key %>" value="<%= goal?.[key] %>"><% } %>
+<div class="grid">
+<label>Race date<input required name="day" type="date" value="<%= goal?.day %>"></label>
+<label>City (optional)<input name="city" value="<%= goal?.city %>"></label>
+<label>Distance in km<input name="km" type="number" step=".001" min=".1" max="1000" required value="<%= goal?goal.distance/1000:42.195 %>"></label>
+<label>Goal time (hh:mm:ss)<input name="target" required pattern="[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" placeholder="04:00:00" value="<%= goal?p.duration(goal.target):'' %>"></label>
+</div>
+<label class="plan-choice" id="training-plan">Training plan<select name="template">
+<option value="">Race only · no scheduled training</option>
+<% for(const t of templates){ %><option data-distance="<%= t.distance %>" value="<%= t.name %>" <%= (goal?goal.template===t.name:t.name==='steady-42195')?'selected':'' %>><%= t.full_name %> · <%= t.distance/1000 %> km</option><% } %>
+</select></label><p id="fit" role="status"></p></section>
+<section><h2>Your training profile</h2><div class="grid">
+<label>Display name<input name="display" required maxlength="80" value="<%= user.name %>"></label>
+<label>Time zone<input name="zone" required list="zones" value="<%= user.zone %>" <%= goals.length?'':'data-local' %>></label>
+<datalist id="zones"><% for(const zone of Intl.supportedValuesOf('timeZone')){ %><option value="<%= zone %>"><% } %></datalist>
+<label>Preferred units<select name="units"><option>km</option><option <%= user.units==='mi'?'selected':'' %>>mi</option></select></label>
+<label>Weekly volume in selected units<input type="number" name="weekly" required min="0" step=".1" value="<%= +(user.weekly_m/p.unit(user.units)).toFixed(1) %>"></label></div>
+<fieldset><legend>Available days</legend><div class="row"><% for(const i of [1,2,3,4,5,6,0]){ %><label><input type="checkbox" name="available" value="<%= i %>" <%= user.available.includes(i)?'checked':'' %>> <%= ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i] %></label><% } %></div></fieldset></section>
+<button>Preview schedule</button></form><section><details><summary>Account details</summary>
+<p>Google account ID · <code><%= accountId %></code></p>
+<small>This is the identifier for configuring administrator access on the server.</small></details></section></main></body></html>

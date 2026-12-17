@@ -1,173 +1,159 @@
-/* Marathon Countdown — client logic (vanilla, no jQuery). */
-(function () {
-  'use strict';
-
-  var $  = function (sel, ctx) { return (ctx || document).querySelector(sel); };
-  var $$ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
-
-  /* ── Theme ──────────────────────────────────────────────────────────────
-     Early inline script in <head> sets the initial theme to avoid FOUC; this
-     just wires the toggle and persists the choice. */
-  function initTheme() {
-    var btn = $('#theme-toggle');
-    if (!btn) return;
-    function current() { return document.documentElement.getAttribute('data-theme'); }
-    function apply(theme) {
-      document.documentElement.setAttribute('data-theme', theme);
-      try { localStorage.setItem('theme', theme); } catch (e) {}
-      var icon = $('.material-symbols-outlined', btn);
-      if (icon) icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
+const root = document.documentElement;
+const theme = document.querySelector('#theme');
+function apply(dark) {
+  root.dataset.theme = dark ? 'dark' : 'light';
+  theme.title = dark ? 'Light mode' : 'Dark mode';
+  theme.querySelector('span').textContent = theme.title;
+}
+apply(
+  (localStorage.getItem('theme') ||
+    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark',
+);
+theme.onclick = () => {
+  apply(root.dataset.theme !== 'dark');
+  localStorage.setItem('theme', root.dataset.theme);
+};
+document.querySelector('#print')?.addEventListener('click', () => window.print());
+document
+  .querySelector('nav a[href="' + location.pathname + '"]:not(.brand)')
+  ?.setAttribute('aria-current', 'page');
+const form = document.querySelector('#goal');
+if (form) {
+  const fields = form.elements,
+    results = document.querySelector('#results');
+  if (fields.zone.hasAttribute('data-local'))
+    fields.zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const filter = () => {
+    let match = false;
+    for (const o of fields.template.options) {
+      if (!o.value) continue;
+      o.disabled = Math.abs(Number(o.dataset.distance) - fields.km.value * 1000) > 5;
+      if (!o.disabled) match = true;
+      if (o.disabled && o.selected) fields.template.value = '';
     }
-    apply(current() || 'light');
-    btn.addEventListener('click', function () {
-      apply(current() === 'dark' ? 'light' : 'dark');
+    document.querySelector('#fit').textContent = match
+      ? ''
+      : 'No plan fits this distance. Save a race-only goal to log your runs.';
+  };
+  filter();
+  let timer,
+    seq = 0;
+  for (const key of ['name', 'city', 'day', 'km'])
+    fields[key].addEventListener('input', () => {
+      fields.signature.value = '';
+      filter();
+      results.replaceChildren();
+      clearTimeout(timer);
+      const q = fields.namedItem('name').value.trim(),
+        request = ++seq;
+      if (key !== 'name' || q.length < 2) return;
+      timer = setTimeout(async () => {
+        try {
+          const response = await fetch('/races?q=' + encodeURIComponent(q));
+          if (!response.ok) throw Error();
+          const data = await response.json();
+          if (request !== seq) return;
+          if (!data.length) results.textContent = 'No matches. Enter the race below.';
+          for (const r of data) {
+            const row = document.createElement('div'),
+              btn = document.createElement('button'),
+              link = document.createElement('a');
+            btn.type = 'button';
+            btn.className = 'quiet';
+            btn.textContent = [
+              r.name,
+              r.day + (r.tentative ? ' (provisional)' : ''),
+              r.city,
+              r.country,
+              r.distance / 1000 + ' km',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            link.href = r.source_url;
+            link.textContent = 'Source';
+            btn.onclick = () => {
+              for (const key of ['name', 'day', 'city', 'provider_id', 'source_url', 'signature'])
+                fields.namedItem(key).value = r[key];
+              fields.km.value = r.distance / 1000;
+              filter();
+              results.replaceChildren();
+              fields.day.focus();
+            };
+            row.append(btn, link);
+            results.append(row);
+          }
+        } catch {
+          if (request === seq) results.textContent = 'Search unavailable. Enter your race manually.';
+        }
+      }, 350);
     });
-  }
-
-  /* ── Program selector ─────────────────────────────────────────────────── */
-  function initPlanSelect() {
-    $$('.trainingplan-select').forEach(function (sel) {
-      sel.addEventListener('change', function () {
-        var params = new URLSearchParams(window.location.search);
-        params.set('trainingplan', this.value);
-        window.location.href = window.location.pathname + '?' + params.toString();
-      });
-    });
-  }
-
-  /* ── Week navigation (index view) ─────────────────────────────────────── */
-  function initWeeks() {
-    var weeks = $$('.week');
-    if (!weeks.length) return;
-
-    var total = weeks.length;
-    var current = parseInt(document.body.getAttribute('data-current-week') || '1', 10);
-    if (isNaN(current) || current < 1) current = 1;
-    if (current > total) current = total;
-
-    var prevBtn = $('#week-prev');
-    var nextBtn = $('#week-next');
-    var chips   = $$('.week-chip');
-    var nowWk   = $('#now-week');
-    var nowDates = $('#now-dates');
-
-    function show(n) {
-      current = Math.min(Math.max(n, 1), total);
-      weeks.forEach(function (w) {
-        w.classList.toggle('active', parseInt(w.getAttribute('data-week'), 10) === current);
-      });
-      chips.forEach(function (c) {
-        c.setAttribute('aria-current', parseInt(c.getAttribute('data-week'), 10) === current ? 'true' : 'false');
-      });
-      var active = weeks[current - 1];
-      if (nowWk) nowWk.textContent = 'Week ' + current;
-      if (nowDates && active) nowDates.textContent = active.getAttribute('data-dates') || '';
-      if (prevBtn) prevBtn.disabled = current === 1;
-      if (nextBtn) nextBtn.disabled = current === total;
-
-      var activeChip = chips[current - 1];
-      if (activeChip && activeChip.scrollIntoView) activeChip.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
-
-      // Restore a sensible selected workout for the newly shown week.
-      selectDefaultDay(active);
-    }
-
-    if (prevBtn) prevBtn.addEventListener('click', function () { show(current - 1); });
-    if (nextBtn) nextBtn.addEventListener('click', function () { show(current + 1); });
-    chips.forEach(function (c) {
-      c.addEventListener('click', function () { show(parseInt(c.getAttribute('data-week'), 10)); });
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
-      if (e.key === 'ArrowLeft') show(current - 1);
-      else if (e.key === 'ArrowRight') show(current + 1);
-    });
-
-    show(current);
-  }
-
-  /* ── Workout detail panel ─────────────────────────────────────────────── */
-  var infoMap = {};
-  function buildInfoMap() {
-    $$('#workout-info-source > [data-type]').forEach(function (n) {
-      infoMap[n.getAttribute('data-type')] = n.innerHTML;
-    });
-  }
-
-  function showWorkout(type, cat) {
-    var panel = $('#workout-detail');
-    if (!panel) return;
-    var body = $('.detail-body', panel);
-    ['a-run', 'a-repeats', 'a-tempo', 'a-long', 'a-race', 'a-rest'].forEach(function (c) { panel.classList.remove(c); });
-    if (cat) panel.classList.add('a-' + cat);
-    if (body) body.innerHTML = infoMap[type] || '<p>Select a day to see what the workout involves.</p>';
-  }
-
-  function selectDay(dayEl) {
-    if (!dayEl) return;
-    var week = dayEl.closest('.week');
-    (week ? $$('.day', week) : $$('.day.selected')).forEach(function (d) { d.classList.remove('selected'); });
-    dayEl.classList.add('selected');
-    showWorkout(dayEl.getAttribute('data-type'), dayEl.getAttribute('data-cat'));
-
-    // On stacked (mobile) layouts, bring the explanation into view.
-    if (window.matchMedia('(max-width: 900px)').matches) {
-      var panel = $('#workout-detail');
-      if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  function selectDefaultDay(week) {
-    if (!week) return;
-    // Prefer today's workout, else the first non-rest day, else the first day.
-    var target = $('.day.is-today', week) || $('.day:not(.is-rest)', week) || $('.day', week);
-    selectDay(target);
-  }
-
-  function initDays() {
-    buildInfoMap();
-    $$('.day').forEach(function (d) {
-      d.addEventListener('click', function () { selectDay(d); });
-    });
-  }
-
-  /* ── Live counter (final <2 days) ─────────────────────────────────────── */
-  function initCounter() {
-    if (typeof window.countdownTimeout === 'undefined' || window.countdownTimeout == null) return;
-    var counter = $('#counter');
-    if (!counter) return;
-
-    var h = $('#hours', counter), m = $('#minutes', counter), s = $('#seconds', counter);
-    var hp = $('#hours-plural'), mp = $('#minutes-plural'), sp = $('#seconds-plural');
-    if (!m || !s) return;
-
-    var hours = h ? parseInt(h.textContent, 10) : 0;
-    var mins  = parseInt(m.textContent, 10);
-    var secs  = parseInt(s.textContent, 10);
-
-    function plural(el, v) { if (el) el.textContent = v === 1 ? '' : 's'; }
-
-    var id = setInterval(function () {
-      if (secs > 0) { secs--; }
-      else { secs = 59; if (mins > 0) { mins--; } else { mins = 59; hours--; } }
-
-      if (hours <= 0 && mins <= 0 && secs <= 0) {
-        counter.textContent = "It's here! 🎉";
-        clearInterval(id);
-        return;
-      }
-      if (h) h.textContent = hours;
-      m.textContent = mins;
-      s.textContent = secs;
-      plural(hp, hours); plural(mp, mins); plural(sp, secs);
-    }, window.countdownTimeout);
-  }
-
-  document.addEventListener('DOMContentLoaded', function () {
-    initTheme();
-    initPlanSelect();
-    initDays();
-    initWeeks();      // shows current week + selects its default day
-    initCounter();
+}
+document.querySelector('#csv')?.addEventListener('change', async (e) => {
+  if (e.target.files.length) e.target.form.querySelector('textarea').value = await e.target.files[0].text();
+});
+const raceHeader = document.querySelector('[data-zone][data-date]');
+if (raceHeader) {
+  const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: raceHeader.dataset.zone });
+  // Refresh at the athlete's date change, without discarding in-progress workout edits.
+  let dirty = false;
+  document.addEventListener('input', () => {
+    dirty = true;
   });
-})();
+  setInterval(() => {
+    if (!dirty && localDay.format(new Date()) !== raceHeader.dataset.date) location.reload();
+  }, 60000);
+}
+
+const sheet = document.querySelector('.sheet');
+if (sheet) {
+  // One guide per session. Keep it beside the timetable on desktop and directly
+  // under the selected day on narrow screens so the runner doesn't lose their place.
+  const slot = document.querySelector('.guide-slot');
+  const mobile = matchMedia('(max-width: 760px)');
+  const buttons = [...sheet.querySelectorAll('button.session')];
+  let selected;
+  function select(button) {
+    if (selected) {
+      selected.setAttribute('aria-pressed', false);
+      document.getElementById(selected.getAttribute('aria-controls')).hidden = true;
+    }
+    selected = button;
+    if (!button) return;
+    button.setAttribute('aria-pressed', true);
+    const guide = document.getElementById(button.getAttribute('aria-controls'));
+    (mobile.matches ? button.parentElement : slot).append(guide);
+    guide.hidden = false;
+  }
+  buttons.forEach((button, i) => {
+    button.addEventListener('click', () => {
+      select(mobile.matches && button === selected ? null : button);
+      if (mobile.matches && selected) button.parentElement.scrollIntoView({ block: 'nearest' });
+    });
+    button.addEventListener('keydown', (e) => {
+      const next = buttons[i + (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0)];
+      if (!next || next === button) return;
+      e.preventDefault();
+      select(next);
+      next.focus();
+    });
+  });
+  const initial = sheet.querySelector('[aria-pressed=true]');
+  select(initial);
+  mobile.addEventListener('change', () => select(selected || initial));
+  const strip = document.querySelector('.week-strip');
+  if (strip) {
+    const active = strip.querySelector('[aria-current]');
+    strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+  }
+}
+
+function openWorkout() {
+  if (!/^#w\d+$/.test(location.hash)) return;
+  const workout = document.getElementById(location.hash.slice(1));
+  if (workout) {
+    workout.open = true;
+    workout.scrollIntoView({ block: 'center' });
+  }
+}
+openWorkout();
+window.addEventListener('hashchange', openWorkout);

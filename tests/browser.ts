@@ -1,0 +1,221 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { testDatabase } from './database';
+const { migrate, finish } = await testDatabase();
+const { signature } = await import('../lib/races');
+const { seed } = await import('../db/templates');
+const { createApp } = await import('../server');
+const { google } = await import('../lib/auth');
+const { today, add } = await import('../lib/plan');
+await migrate();
+await seed();
+
+process.env.ADMIN_GOOGLE_SUBS = 'fixture-1';
+process.env.ANTHROPIC_API_KEY = 'fixture-claude';
+process.env.GEMINI_API_KEY = 'fixture-google';
+process.env.GOOGLE_CLIENT_ID = 'fixture-client';
+process.env.GOOGLE_CLIENT_SECRET = 'fixture-secret';
+process.env.STRAVA_CLIENT_ID = '123';
+process.env.STRAVA_CLIENT_SECRET = 'fixture-strava';
+process.env.STRAVA_TOKEN_KEY = Buffer.alloc(32, 1).toString('base64');
+let sub = 0;
+const server = createApp({
+  url: google.url,
+  verify: async () => ({ sub: 'fixture-' + ++sub, name: 'Runner ' + sub }),
+}).listen(0, '127.0.0.1');
+const browser = await chromium.launch();
+try {
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const baseURL = 'http://127.0.0.1:' + address.port;
+  const errors: string[] = [];
+  const pages = [];
+  for (const width of [390, 1280]) {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: { width, height: 900 },
+      timezoneId: 'Europe/Berlin',
+    });
+    pages.push(page);
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', (err) => errors.push(err.message));
+    // Intercept the external request after Chromium has enforced CSP on the 303.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*', resourceType: 'Document' }] });
+    cdp.on('Fetch.requestPaused', async ({ requestId }) => {
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 200,
+        body: Buffer.from('OAuth provider fixture').toString('base64'),
+      });
+    });
+    const race = {
+      name: 'BMW Berlin Marathon',
+      city: 'Berlin',
+      day: add(today('Europe/Berlin'), 60),
+      distance: 42195,
+      provider_id: 'rv_fixture',
+      source_url: 'https://getcoachsteve.com/races/berlin-marathon',
+    };
+    await page.route('**/races?*', (route) =>
+      route.fulfill(
+        width === 390
+          ? { status: 503, json: [] }
+          : { json: [{ ...race, signature: signature(race), tentative: true }] },
+      ),
+    );
+    const login = await page.goto('/');
+    if (process.env.PREVIEW_DIR)
+      await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'login.png' });
+    assert.match(
+      login!.headers()['content-security-policy'],
+      /form-action 'self' https:\/\/accounts\.google\.com;/,
+    );
+    const click = async (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await click('Continue with Google');
+    await page.waitForURL('https://accounts.google.com/o/oauth2/v2/auth?*');
+    const params = new URL(page.url()).searchParams;
+    const callback = new URL(params.get('redirect_uri')!);
+    assert.equal(
+      callback.href,
+      new URL('/auth/google/callback', process.env.APP_URL || 'http://localhost:4000').href,
+    );
+    const state = params.get('state');
+    assert.ok(state);
+    await page.goto(callback.pathname + '?state=' + encodeURIComponent(state) + '&code=test');
+    await page.getByLabel('Race name').fill(width === 390 ? 'Berlin Marathon' : 'Berlin');
+    if (width === 390) {
+      await page.getByText('Search unavailable.', { exact: false }).waitFor();
+      await page.getByLabel('Race date').fill(race.day);
+      await page.getByLabel('City (optional)').fill('Berlin');
+    } else {
+      await page.getByRole('button', { name: /BMW Berlin Marathon.*provisional/ }).press('Enter');
+      assert.equal(await page.getByLabel('Race date').inputValue(), race.day);
+      assert.equal(await page.getByLabel('Race name').inputValue(), race.name);
+    }
+    await page.getByLabel('Goal time').fill('04:00:00');
+    await click('Preview schedule');
+    await click('Activate goal');
+    const remaining = page.getByLabel('60 days to go');
+    await remaining.waitFor();
+    assert.match(await remaining.innerText(), /8 weeks & 4 days/i);
+    const logo = page.getByRole('img', { name: width === 390 ? 'Berlin Marathon' : race.name, exact: true });
+    await logo.waitFor();
+    assert.ok(
+      await logo.evaluate(
+        (img: HTMLImageElement) =>
+          img.naturalWidth === 512 &&
+          Math.abs(img.parentElement!.clientHeight - (img.clientWidth * 308) / 512) < 1,
+      ),
+    );
+    if (width === 1280) await page.getByText('Race details', { exact: true }).waitFor();
+    for (const path of ['/', '/activities', '/calendar', '/coach', '/settings', '/community']) {
+      const response = await page.goto(path);
+      assert.equal(response?.status(), 200, path);
+      const policy = response!.headers()['content-security-policy'];
+      if (path === '/activities') {
+        assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
+        await click('Connect with Strava');
+        await page.waitForURL('https://www.strava.com/oauth/authorize?*');
+        await page.goto(path);
+      } else {
+        assert.match(policy, /form-action 'self';/);
+      }
+      await page.evaluate('document.fonts.ready.then(()=>window.scrollTo(0,0))');
+      assert.ok(await page.locator('nav .links').evaluate((nav) => nav.scrollWidth <= nav.clientWidth));
+      assert.ok(
+        await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+        path + ' overflows',
+      );
+      if (process.env.PREVIEW_DIR)
+        await page.screenshot({
+          path: process.env.PREVIEW_DIR + '/' + width + (path.slice(1) || 'home') + '.png',
+        });
+    }
+    await page.getByLabel('Show my display name', { exact: false }).check();
+    await page.getByLabel('Share my published', { exact: false }).check();
+    await click('Save visibility');
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Next week' }).click();
+    await page.getByRole('heading', { name: 'Week 9 of 16' }).waitFor();
+    assert.equal(await page.locator('button.session').count(), 7);
+    const long = page.locator('button.session.long');
+    await long.click();
+    assert.equal(await long.getAttribute('aria-pressed'), 'true');
+    const guide = page.locator(width === 390 ? '.entry .guide:visible' : '.guide-slot .guide:visible');
+    await guide.getByText('Steady endurance run', { exact: false }).waitFor();
+    if (process.env.PREVIEW_DIR) {
+      await page.mouse.move(0, 0);
+      await page.evaluate('document.fonts.ready.then(()=>window.scrollTo(0,0))');
+      await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'week.png', fullPage: true });
+    }
+    const hash = '#' + (await guide.getAttribute('id'))!.replace('guide-', 'w');
+    await guide.getByRole('link', { name: 'Edit workout' }).click();
+    await page.locator(hash + '[open] .workout-editor').waitFor();
+    assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    await page.goBack();
+    await page.getByRole('link', { name: 'Previous week' }).click();
+    await page.getByRole('heading', { name: 'Week 8 of 16' }).waitFor();
+  }
+  const [a, b] = pages;
+  assert.equal(await b.getByRole('link', { name: 'Admin' }).count(), 0);
+  await a.getByRole('link', { name: 'Admin' }).click();
+  assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+  await a.getByLabel('Model', { exact: true }).selectOption('claude-haiku-5-5');
+  await a.getByRole('button', { name: 'Save model' }).click();
+  await a.getByRole('status').waitFor();
+  await b.goto('/coach');
+  await b.getByText('Anthropic (claude-haiku-5-5)', { exact: false }).waitFor();
+  await b.goto('/community');
+  await a.goto('/community');
+  await a.locator('details').filter({ hasText: 'Runner 2' }).getByText('Confirm match and follow').click();
+  await b.getByText('Publish to followers').click();
+  await a.goto('/');
+  await a.getByText('Completed a training week', { exact: false }).waitFor();
+  await a.goto('/coach');
+  await a.getByLabel('Ask about progress', { exact: false }).fill('Can I have an easier session?');
+  await a.getByText('Ask coach').click();
+  await a.getByText('Accept change').click();
+  await a.getByText('Proposed change').waitFor({ state: 'hidden' });
+  await a.goto('/calendar');
+  await a.emulateMedia({ media: 'print' });
+  assert.equal(await a.locator('header').isVisible(), false);
+  assert.ok((await a.pdf({ format: 'A4' })).length > 1000);
+  await a.emulateMedia({ media: 'screen' });
+  for (const page of pages) {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    await page.getByRole('button', { name: 'Light mode' }).waitFor();
+    if (process.env.PREVIEW_DIR)
+      await page.screenshot({
+        path: process.env.PREVIEW_DIR + '/' + page.viewportSize()!.width + 'dark.png',
+      });
+  }
+  await b.getByRole('button', { name: 'Light mode' }).click();
+  await b.locator('.plan-picker').click();
+  // A Sunday event far enough away to display an entire 16-week plan.
+  const future = add(today('Europe/Berlin'), 280);
+  const sunday = add(future, (7 - new Date(future).getUTCDay()) % 7);
+  await b.getByLabel('Race date').fill(sunday);
+  await b.getByRole('button', { name: 'Preview schedule' }).click();
+  await b.getByRole('button', { name: 'Activate goal' }).click();
+  await b.getByText('Training starts', { exact: false }).waitFor();
+  assert.equal(await b.locator('.week-strip a').count(), 16);
+  await b.mouse.move(0, 0);
+  for (const width of [1280, 1024, 768, 390, 320]) {
+    await b.setViewportSize({ width, height: 1000 });
+    await b.evaluate('document.fonts.ready.then(()=>window.scrollTo(0,0))');
+    assert.ok(
+      await b.evaluate('document.documentElement.scrollWidth <= innerWidth'),
+      'Countdown overflow at ' + width,
+    );
+    if (process.env.PREVIEW_DIR)
+      await b.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'berlin.png', fullPage: true });
+  }
+  assert.deepEqual(errors, []);
+  console.log('Mobile and desktop browser journeys passed');
+} finally {
+  await browser.close();
+  server.close();
+  await finish();
+}

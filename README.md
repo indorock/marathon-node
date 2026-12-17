@@ -1,47 +1,92 @@
-# Marathon Countdown — Node/Express
+# Marathon Countdown
 
-Node.js/Express port of the PHP marathon training countdown app. Uses SQLite (via the built-in `node:sqlite` module) instead of XML files.
+An Express, TypeScript and EJS training journal backed by PostgreSQL. Each Google account can save several races, activate one plan, log runs, talk to a coach and optionally follow athletes preparing for the same event.
 
-## Requirements
+## Local setup
 
-- Node.js 22.5+ (uses built-in `node:sqlite`)
-- The original `marathon/` sibling directory must exist (for seeding)
+Use Node 24, npm and PostgreSQL 15 or newer. From the repository root, with PostgreSQL running and a local role allowed to create databases, run the following.
 
-## Setup
-
-```bash
-npm install
-npm run seed    # imports XML data into SQLite
-npm start       # http://localhost:3000
+```sh
+npm ci
+createdb marathon
+createdb marathon_test
+cp .env.example .env
+openssl rand -hex 32
 ```
 
-For development with auto-reload:
-```bash
+Set `SESSION_SECRET` to the generated value. Set both database URLs to match your local credentials. The app reads `.env` from the working directory. Supply the two Google credentials below for interactive login. Tests run without provider keys.
+
+```sh
+npm run migrate
+npm run seed
 npm run dev
 ```
 
-## URL parameters
+Open [localhost:4000](http://localhost:4000). In another terminal run `npm run worker:dev` for Strava refresh and cache deletion. The database commands are repeatable. Migrations use a transaction and advisory lock. The sample seed installs editable examples for 5 km, half marathon and marathon distances with no external XML requirement. They are illustrative plans. Review them before offering them as training advice.
 
-| Param | Example | Description |
-|-------|---------|-------------|
-| `trainingplan` | `?trainingplan=pfitz-70-18` | Select training program |
-| `raceday` | `?raceday=1-3-2026` | Override race date (d-m-Y) |
+### Google sign-in
 
-## Structure
+Create a web application client and configure the consent screen following [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect). Register the exact redirect URI `http://localhost:4000/auth/google/callback`. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server environment. For production, set `APP_URL=https://stride.offcentric.com` and register `https://stride.offcentric.com/auth/google/callback`. `APP_URL` must be the external origin without a trailing slash. Login uses the verified subject identifier, state and nonce. Sessions live in PostgreSQL for up to seven days. Logout destroys the server session. Cookies and legacy query parameters cannot select a signed-in athlete’s race.
 
+### Coaching providers and administrator access
+
+1. Run `npm run migrate` before starting the updated server. Migration 009 keeps existing Gemini replies and their provider attribution. Earlier exact model IDs were never recorded.
+2. Sign in, open **Goals → Account details**, and copy your Google account ID. Put the exact ID in `ADMIN_GOOGLE_SUBS` in your server environment. Separate multiple IDs with commas. Only the listed authenticated Google accounts can read or change the settings. An empty list disables administrator access.
+3. Set `ANTHROPIC_API_KEY` for Claude and/or `GEMINI_API_KEY` for Gemini. These are separate from Google OAuth credentials. Restart the server after changing environment variables. Keep keys out of source control and browser code.
+4. Open [Admin](http://localhost:4000/admin), choose the active coaching model and save. This changes subsequent questions for all athletes immediately. The database stores the model selection. The admin screen shows key presence only and cannot check billing, model access or validity. Local guidance can be selected even when keys are configured.
+
+Before the first save, a configured Anthropic key takes priority, followed by Gemini and then local guidance. The menu includes Claude Sonnet, Haiku and Opus 5.5 plus Gemini 3.8 Flash and 3.6 Flash. Optional `ANTHROPIC_MODEL` and `GEMINI_MODEL` values add a preferred model for each provider. Use compatible `claude-` or `gemini-` IDs supporting [Anthropic structured output](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) or [Google generateContent](https://aistudio.google.com/api-reference/generate-content/generate-content). After a model is saved, losing its credentials or removing it from the list falls back to local coaching. The app never retries a question with the other provider.
+
+Athletes opt in per question to the exact model displayed. If the selection changes while a form is open, the old form gets a local response. Each provider receives the question, up to four previous exchanges with that provider for the same athlete and goal, units, weekly totals, upcoming workout summaries, a goal assessment and whether a proposal is pending. The server omits account identifiers, saved race names, free-form workout descriptions and check-in records. Do not enter personal information, medical details or Strava data in a question. Keyword screening cannot identify every sensitive message.
+
+Local rules handle check-ins, injury reports and active safety warnings. External AI is unavailable during sync gaps or Strava comparison. The app validates the answer and permitted intent, computes the session change and requires athlete approval. Timeouts, invalid replies and stale context fall back to local coaching. Neither provider can write to PostgreSQL, adjust target times or execute tools. Review the [Anthropic commercial terms](https://www.anthropic.com/legal/commercial-terms) and [Gemini terms](https://ai.google.dev/gemini-api/terms) before deployment. Use a paid project for athlete data and offer the AI-enabled app only to adults.
+
+### Race lookup
+
+Search uses the global [coach steve race API](https://getcoachsteve.com/races/api) without credentials. A debounced search sends the race query, requests up to eight running series and lists each dated distance. Provisional dates need confirmation from the organiser. Results link to the source under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The server limits searches to 115 per minute per process. Coordinate across replicas to respect the provider’s 120 per minute per IP. Manual entry remains available with no network. Edited source data becomes a manual entry.
+
+### Optional Strava sync
+
+Register a [Strava application](https://www.strava.com/settings/api) and set its callback domain to your host. The local callback is `http://localhost:4000/strava/callback`. Set `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `SUPPORT_EMAIL` and an independent 32-byte `STRAVA_TOKEN_KEY` generated by `openssl rand -base64 32`. Keep that key stable and identical on the server and worker. Review [OAuth scopes](https://developers.strava.com/docs/authentication/), [application capacity and rate limits](https://developers.strava.com/docs/rate-limits/) and [branding](https://developers.strava.com/guidelines/). New apps may require Strava review before multiple real athletes can connect.
+
+The `activity:read` scope excludes Only You activities. Runs, trail runs and virtual runs from the past 35 days appear in a private view. The worker polls every minute for connections due for a refresh. It reconciles the entire rolling window every six hours, including edits and deletions. Each refresh uses a per-connection lock, updates rotated credentials and replaces missing entries only after complete pagination. A failed refresh preserves the last good cache, flags uncertainty and schedules retry after 15 minutes. A rejected token removes the connection. Credentials use AES-256-GCM. Cache entries expire after 36 hours, including during outages. Keep the worker running for physical deletion. Disconnect requests remote deauthorization and removes local credentials and cache. Check the confirmation for any required remote cleanup.
+
+**Keep comparison off under the standard [API Policy](https://www.strava.com/legal/api_policy) and [API Agreement](https://www.strava.com/legal/api).** The default integration only displays cached runs to their owner. Training analytics and local coaching use manual or independent watch records. Only if Strava separately authorizes matching, private analytics, rules-based coaching and retention of associated coaching history and plan changes may an operator set `STRAVA_COMPARISON_AGREEMENT=approved`. The athlete must also opt in when connecting. This setting records an operator decision and does not grant provider permission. In that mode, runs are matched from the transient cache, included in totals once and reviewed on Runs. Change source details in Strava and refresh. No Strava feed sharing or external AI analysis is enabled by this setting.
+
+### Legacy migration
+
+Back up the existing database and use a consistent SQLite snapshot, including any outstanding WAL data. Point `DB_PATH` at the copy and run `npm run import` with `DB_ADAPTER=sqlite`. Alternatively set `DB_ADAPTER=mongodb`, `MONGODB_URI` and `MONGODB_DB` and run the same command. The MongoDB adapter ensures unique indexes on connection. Use a copy with permission to create those indexes. The adapters are used for import only.
+
+The importer upserts template metadata, enabled flags, ordered weeks, workout descriptions and explanations. Events retain their original metadata in `races.legacy`. No event is assigned automatically to a person. The old schema lacks distances. For events specify `LEGACY_DISTANCE_M` (e.g. 6000 for B2 Run, default 42195). Template names containing a number followed by K use that kilometre distance. Others default to 42195 m. Check `SELECT name, distance, enabled FROM templates` after import. For XML-only sources, set `DB_PATH` in the shell to a new scratch file and run `npm run seed:sqlite` with the original sibling XML directory available before importing. The legacy `seed:b2run` script changes which SQLite templates are enabled.
+
+## Training and privacy rules
+
+- The plan ends on the local race date, regardless of weekday. Sessions before onboarding are omitted. Weeks display Monday through Sunday. Known distance and time are parsed conservatively from prescriptions. Unknown values stay visible. Profile availability conflicts and starting load appear in the preview. Use race-only mode for unsupported distances. The calendar retains baseline details and edits are versioned.
+- Manual run entry accepts metres, seconds and optional effort. Import your own watch data in CSV format with header `id,day,meters,seconds,kind,effort`, e.g. `watch-17,2026-10-12,5000,1530,easy,4`. Supported types are run, easy, long, tempo, intervals, race and benchmark. Use stable IDs and up to 200 rows per upload. An existing watch ID is ignored on reimport. Correct it in Runs.
+- Same-day matches require compatible type, at least one known target and agreement within 15% for distance and 20% for duration when known. Potential repeats within 2% distance and 5% time are excluded for review. Multiple runs may link to one session. A completed session adds no invented distance. The four-week summary compares actual totals with sessions due since the active plan started.
+- Recent race or benchmark results from 45% to 110% of goal distance within 84 days support a rough estimate using the Riegel formula with exponent 1.06. A forecast over 5% slower than the target triggers a warning. These product thresholds are heuristics. The estimate can be optimistic for marathons, as discussed by [Vickers and Vertosick](https://doi.org/10.1186/s13102-016-0052-y). Easy runs do not predict finish time.
+- Fatigue or soreness from 5/10, effort from 9/10 or missed training can trigger a lighter option. The example reduction is 30%. High fatigue or soreness from 8/10, reported overtraining or injury prioritises rest. Numeric reports and time limits apply for three days. Explicit injury and overtraining flags persist until updated. These rules are conservative product choices, not a medical assessment. See [NHS running injury guidance](https://www.nhs.uk/live-well/exercise/knee-pain-and-other-running-injuries/) and [MedlinePlus on overtraining](https://medlineplus.gov/ency/patientinstructions/000807.htm).
+- Discovery and publishing are separate per-goal choices. Matching requires the same local date, distance within five metres and no city conflict. Provider IDs must agree when both are available. Otherwise normalized name tokens must have a Sørensen–Dice coefficient of at least 0.75 and share a distinctive word. Following confirms a suggestion in one direction. Feed posts are selected milestones only. Visibility is checked on every read. Changing race identity archives posts and resets participation.
+
+## Verification and release
+
+```sh
+npm run typecheck
+npm test
+npx playwright install chromium
+npm run test:browser
+npm run build
+npm run worker -- --once
+npm start
 ```
-marathon-node/
-├── app.js              # Express entry point
-├── db/
-│   ├── database.js     # SQLite connection & schema
-│   └── seed.js         # Imports XML → SQLite
-├── lib/
-│   └── countdown.js    # Core countdown logic
-├── routes/
-│   ├── index.js        # GET /
-│   └── calendar.js     # GET /calendar
-├── views/
-│   ├── index.ejs       # Main countdown view
-│   └── calendar.ejs    # Full calendar view
-└── public/             # CSS, JS, images
-```
+
+Use a dedicated `TEST_DATABASE_URL` ending in `_test` with schema creation rights. Each test run creates and drops its own schema. Tests use synthetic provider responses and injected test identities. There is no test sign-in endpoint in the application. Browser tests exercise two accounts at mobile and desktop widths.
+
+For production run `npm run migrate` before deployment, run the build from the repository root and start both `npm start` and `npm run worker` there. Set `NODE_ENV=production`, an HTTPS `APP_URL`, and `TRUST_PROXY=1` only behind one trusted TLS proxy. Restrict database access, configure backups and deletion, apply request limits at the proxy, monitor worker failures and set provider quotas. Replace the starter privacy notice with operator-specific retention, support and deletion information before public use.
+
+For a live acceptance check, use two independent browser profiles.
+
+1. Sign in with Google. Try both autocomplete and manual entry. Choose the same future race with different targets, check today's workout and print the calendar.
+2. Log a run, reimport it using the CSV example format and check duplicate review. Connect Strava, refresh twice and confirm only the owner can see the private cache. Disconnect and verify deletion.
+3. Select the model in Admin, ask the chosen provider about the goal, ask a follow-up, then report fatigue locally. Review, edit and accept one proposal. Verify the calendar and test declining another.
+4. Enable discovery in both accounts. Follow one way, enable sharing and publish a milestone. Check the feed. Revoke sharing and confirm it disappears. Sign out and verify private routes require login.

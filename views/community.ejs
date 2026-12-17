@@ -1,0 +1,31 @@
+<%- include('head') %>
+<h1>Race community</h1>
+<section><small><%= goal.name %> · <%= goal.day %></small>
+<h2>Visibility for this goal</h2>
+<form method="post" action="/community"><%- include('socialFields') %>
+<label><input name="discover" value="yes" type="checkbox" <%= goal.discover?'checked':'' %>> Show my display name, race, date, city and distance to potential race matches. They can follow me.</label>
+<label><input name="sharing" value="yes" type="checkbox" <%= goal.sharing?'checked':'' %>> Share my published milestones with followers while discoverable, including earlier posts.</label>
+<button name="action" value="visibility">Save visibility</button></form></section>
+<% if(goal.discover){ %>
+<section><h2>Running the same race?</h2>
+<p>Check the event before following. Similar names can refer to different races.</p>
+<% if(!people.length){ %><p>No matches yet.</p><% } %>
+<% for(const r of people){ if(r.state==='removed'&&!r.incoming)continue; %>
+<details <%= r.state==='dismissed'?'':'open' %>>
+<summary><%= r.display %> · <%= r.name %> · <%= r.city %> · <%= r.day %> · <%= p.distance(r.distance,user.units) %> <%= r.incoming==='following'?'· Follows you':'' %> <%= r.state==='dismissed'?'· Dismissed':'' %></summary>
+<% if(r.source_url){ %><small><%- include('source',{url:r.source_url}) %></small><% } %>
+<form method="post" action="/community"><%- include('socialFields') %><input type="hidden" name="other" value="<%= r.id %>">
+<% if(r.state==='following'){ %><button name="action" value="unfollow">Unfollow</button>
+<% }else if(r.state!=='removed'){ %><button name="action" value="follow">Confirm match and follow</button>
+<% if(!r.state){ %><button class="quiet" name="action" value="dismiss">Dismiss</button><% } %><% } %>
+<% if(r.incoming==='following'){ %><button class="quiet" name="action" value="remove">Remove follower</button>
+<% }else if(r.incoming==='removed'){ %><button name="action" value="restore">Allow following again</button><% } %></form></details>
+<% } %></section><% } %>
+<section><h2>My milestones</h2>
+<% if(goal.sharing){ %><p>Only your selected update, display name and post date appear in the feed.</p>
+<form method="post" action="/community"><%- include('socialFields') %>
+<label>Update<select name="milestone"><% for(const m of milestones){ %><option><%= m %></option><% } %></select></label>
+<button name="action" value="publish">Publish to followers</button></form>
+<% }else{ %><p>Enable discovery and sharing to publish a milestone.</p><% } %>
+<% for(const m of mine){ %><form method="post" action="/community"><%- include('socialFields') %><input type="hidden" name="post" value="<%= m.id %>"><p><%= p.today(user.zone,m.created) %> · <%= m.milestone %> <%= m.archived?'· Archived (private)':'' %> <button class="quiet" name="action" value="delete">Delete</button></p></form><% } %>
+</section></main></body></html>
