@@ -1,6 +1,6 @@
 <%- include('head') %>
 <h1>Run log</h1>
-<section><h2>Log a run</h2><form method="post" action="/activities"><%- include('csrf') %><%- include('run',{run:{day:now}}) %><button>Add run</button></form>
+<section><h2>Log a run</h2><form method="post" action="/activities"><%- include('csrf') %><%- include('run',{run:{day:now,create:true}}) %></form>
 <details><summary>Import watch CSV</summary><p>Choose your own running data from your watch or training diary. Use the header below, dates like 2027-01-31 and unique IDs. Up to 200 rows.</p>
 <form action="/activities" method="post"><%- include('csrf') %><label>Choose file<input type="file" accept=".csv" id="csv"></label>
 <label>CSV data<textarea name="csv" rows="4" required>id,day,meters,seconds,kind,effort</textarea></label><button>Import runs</button></form></details></section>

@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { randomBytes } from 'node:crypto';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { rows } from '../db/pg';
 import type { Template, StoredPlan } from '../db/templates';
@@ -31,7 +32,7 @@ function workoutTypes(plan: Template) {
   ];
 }
 
-plans.get('/', async (req, res) => {
+export const listPlans: RequestHandler = async (req, res) => {
   const templates =
     await rows(`SELECT name,full_name,distance,enabled,revision,jsonb_array_length(weeks) AS length
     FROM templates ORDER BY distance,full_name,name`);
@@ -40,6 +41,67 @@ plans.get('/', async (req, res) => {
     planPath,
     changed: templates.find((t) => t.name === req.query.changed),
   });
+};
+plans.get('/', listPlans);
+
+plans.get('/new', async (_req, res) => {
+  const templates = await rows(`SELECT name,full_name,distance,jsonb_array_length(weeks) AS length
+    FROM templates ORDER BY distance,full_name,name`);
+  res.render('admin-new-plan', { templates });
+});
+
+const planName = z.string().trim().min(1).max(240);
+const kilometres = z.coerce.number().min(0.1).max(1000);
+const enabledField = z.literal('on').optional();
+const newPlan = z.object({
+  full_name: planName,
+  km: kilometres,
+  copy: z.string().default(''),
+  weeks: z.coerce.number().int().min(1).max(52),
+  enabled: enabledField,
+});
+
+plans.post('/', async (req, res) => {
+  const values = newPlan.parse(req.body);
+  const source = values.copy ? await getPlan(values.copy) : undefined;
+  // Align copied weeks with race day. Only the beginning of a schedule changes length.
+  const weeks = Array.from({ length: values.weeks }, (_, i) => {
+    const original = source?.weeks[source.weeks.length - values.weeks + i];
+    return {
+      week_number: i + 1,
+      days:
+        original?.days ??
+        Array.from({ length: 7 }, (_, j) => ({
+          day_number: j + 1,
+          activity_type: 'rest',
+          description: 'Rest',
+        })),
+    };
+  });
+  // The target event belongs to the new distance, even when copying another plan.
+  const last = weeks.at(-1)?.days.at(-1);
+  if (!last) throw new Problem('Choose a plan with a schedule or start with a blank schedule.');
+  const distance = Math.round(values.km * 1000);
+  if (source?.distance !== distance || last.activity_type !== 'race') {
+    last.activity_type = 'race';
+    last.description = 'Race day';
+  }
+  const name = 'custom-' + distance + '-' + randomBytes(6).toString('hex');
+  await rows(
+    `INSERT INTO templates(name,full_name,distance,enabled,weekstarts,weeks,info,source_url,admin_edited)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,true)`,
+    [
+      name,
+      values.full_name,
+      distance,
+      !!values.enabled,
+      source?.weekstarts ?? 'mon',
+      JSON.stringify(weeks),
+      JSON.stringify(source?.info ?? []),
+      source?.source_url ?? null,
+    ],
+  );
+  res.redirect(303, planPath(name) + '?created=1');
 });
 
 plans.post('/:name/availability', async (req, res) => {
@@ -66,15 +128,21 @@ plans.post('/:name/availability', async (req, res) => {
 
 plans.get('/:name', async (req, res) => {
   const plan = await getPlan(req.params.name);
-  res.render('admin-plan', { plan, planPath, types: workoutTypes(plan), saved: req.query.saved === '1' });
+  res.render('admin-plan', {
+    plan,
+    planPath,
+    types: workoutTypes(plan),
+    saved: req.query.saved === '1',
+    created: req.query.created === '1',
+  });
 });
 
 const metadata = z.object({
   revision: id,
-  full_name: z.string().trim().min(1).max(240),
-  km: z.coerce.number().min(0.1).max(1000),
+  full_name: planName,
+  km: kilometres,
   source_url: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).refine((url) => url.length <= 2048),
-  enabled: z.literal('on').optional(),
+  enabled: enabledField,
 });
 const description = z.string().trim().min(1).max(1000);
 const guide = z

@@ -2,14 +2,15 @@
 <a class="back-plans" href="/admin/plans#plan-<%= encodeURIComponent(plan.name) %>">← Training plans</a>
 <div class="row plan-heading">
   <h1>Edit training plan</h1>
-  <strong><%= plan.weeks.length %> weeks · <%= plan.distance/1000 %> km</strong>
+  <strong><%= plan.weeks.length %> <%= plan.weeks.length===1?'week':'weeks' %> · <%= plan.distance/1000 %> km</strong>
 </div>
-<% if(saved){ %><p class="notice" role="status">Changes saved. Existing scheduled workouts are unchanged.</p><% } %>
+<% if(created){ %><p class="notice" role="status" data-plans-changed>Plan created. <%= plan.enabled?'Athletes can now select this plan.':'Review the schedule, then tick “Enabled for new goals” and save to publish it.' %></p>
+<% }else if(saved){ %><p class="notice" role="status" data-plans-changed>Changes saved. Existing scheduled workouts are unchanged.</p><% } %>
 <form method="post" class="plan-editor" action="<%= planPath(plan.name) %>">
   <%- include('csrf') %>
   <input type="hidden" name="revision" value="<%= plan.revision %>">
   <section>
-    <div class="row"><h2>Plan details</h2><small><%= plan.name %></small></div>
+    <div class="row"><h2>Plan details</h2><span class="availability <%= plan.enabled?'available':'' %>"><%= plan.enabled?'Enabled':'Disabled' %></span></div>
     <label>Plan name<input name="full_name" value="<%= plan.full_name %>" required maxlength="240"></label>
     <div class="plan-fields">
       <label>Distance in km<input name="km" type="number" step=".001" min=".1" max="1000" required value="<%= plan.distance/1000 %>"></label>

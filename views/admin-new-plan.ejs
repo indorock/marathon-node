@@ -1,0 +1,27 @@
+<%- include('head') %>
+<a href="/admin">← Training plans</a>
+<div class="plan-heading"><h1>Add training plan</h1></div>
+<p>Create a plan for a new distance or add another plan for an existing one.</p>
+<form action="/admin/plans" method="post" id="new-plan">
+  <%- include('csrf') %>
+  <section>
+    <div class="plan-fields">
+      <label>Distance in km<input name="km" type="number" step=".0001" min=".1" max="1000" required placeholder="42.195"></label>
+      <label>Plan name<input name="full_name" required maxlength="240" placeholder="Marathon · First race"></label>
+    </div>
+    <label>Start with
+      <select name="copy">
+        <option value="">Blank schedule</option>
+        <% for(const t of templates){ %>
+          <option value="<%= t.name %>" data-weeks="<%= t.length %>" data-distance="<%= t.distance %>"><%= t.distance/1000 %> km · <%= t.length %> <%= t.length===1?'week':'weeks' %> · <%= t.full_name.replace(/ · \d+ weeks?$/i,'') %></option>
+        <% } %>
+      </select>
+    </label>
+    <label id="plan-length">Number of weeks<input name="weeks" type="number" min="1" max="52" value="12" required></label>
+    <p id="plan-start-hint">Blank schedules start with rest days and a race on the final day. Add workouts in the editor after creation.</p>
+    <label><input type="checkbox" name="enabled">Enabled for new goals</label>
+    <small>Leave this unchecked to finish editing before athletes can select the plan.</small>
+  </section>
+  <div class="row plan-save"><a href="/admin">Cancel</a><button>Create plan</button></div>
+</form>
+</main></body></html>

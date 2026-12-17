@@ -31,11 +31,12 @@ try {
   const errors: string[] = [];
   const pages = [];
   for (const width of [390, 1280]) {
-    const page = await browser.newPage({
+    const context = await browser.newContext({
       baseURL,
       viewport: { width, height: 900 },
       timezoneId: 'Europe/Berlin',
     });
+    const page = await context.newPage();
     pages.push(page);
     page.setDefaultTimeout(5000);
     page.on('pageerror', (err) => errors.push(err.message));
@@ -166,11 +167,14 @@ try {
   const [a, b] = pages;
   assert.equal(await b.getByRole('link', { name: 'Admin' }).count(), 0);
   await a.getByRole('link', { name: 'Admin' }).click();
+  await a.getByRole('heading', { name: 'Training plans' }).waitFor();
+  await a.getByText('Settings', { exact: true }).click();
+  await a.getByRole('link', { name: 'AI coaching' }).click();
   assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
   await a.getByLabel('Model', { exact: true }).selectOption('claude-haiku-5-5');
   await a.getByRole('button', { name: 'Save model' }).click();
   await a.getByRole('status').waitFor();
-  await a.getByRole('link', { name: 'Training plans' }).click();
+  await a.getByRole('link', { name: /Training plans/ }).click();
   const planRow = a.locator('#plan-steady-5000');
   await planRow.getByRole('button', { name: /Disable/ }).click();
   await planRow.getByText('Disabled', { exact: true }).waitFor();
@@ -202,8 +206,82 @@ try {
   await a.getByRole('link', { name: /Training plans/ }).click();
   await planRow.getByRole('button', { name: /Enable/ }).click();
   await planRow.getByText('Enabled', { exact: true }).waitFor();
-  await b.reload();
+  await b.getByLabel('Distance in km').focus();
+  await b.locator('option[value="steady-5000"]').waitFor({ state: 'attached' });
   assert.match(await b.locator('option[value="steady-5000"]').innerText(), /Five kilometres/);
+  const unsaved = await a.context().newPage();
+  await unsaved.goto('/settings?new=1');
+  await unsaved.getByLabel('Race name').fill('Autumn run');
+  await a.getByRole('link', { name: 'Add training plan' }).click();
+  await a.getByLabel('Plan name').fill('Autumn marathon');
+  await a.getByLabel('Start with').selectOption('steady-42195');
+  assert.equal(await a.getByLabel('Distance in km').inputValue(), '42.195');
+  assert.equal(await a.getByLabel('Number of weeks').inputValue(), '16');
+  await a.getByLabel('Number of weeks').fill('12');
+  await a.getByText('The last 12 weeks', { exact: false }).waitFor();
+  if (process.env.PREVIEW_DIR) await a.screenshot({ path: process.env.PREVIEW_DIR + '/create.png' });
+  await a.getByRole('button', { name: 'Create plan' }).click();
+  await a.getByRole('status').waitFor();
+  assert.equal(await a.locator('.plan-week').count(), 12);
+  const key = new URL(a.url()).pathname.split('/').pop()!;
+  const customOption = unsaved.locator('option[value="' + key + '"]');
+  assert.equal(await customOption.count(), 0);
+  await a.getByRole('link', { name: /Training plans/ }).click();
+  const created = a.locator('#plan-' + key);
+  await created.getByRole('button', { name: /Enable/ }).click();
+  await customOption.waitFor({ state: 'attached', timeout: 5000 });
+  assert.match(await customOption.innerText(), /12 weeks.*Autumn marathon/);
+  assert.equal(await unsaved.getByLabel('Race name').inputValue(), 'Autumn run');
+  const picker = unsaved.getByRole('combobox', { name: 'Training plan', exact: true });
+  await picker.selectOption(key);
+  assert.equal(await picker.inputValue(), key);
+  await a.goto('/admin');
+  await a.mouse.move(0, 0);
+  for (const width of [1280, 390, 320]) {
+    await a.setViewportSize({ width, height: 900 });
+    assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    if (width === 1280) {
+      const positions = await created
+        .locator('.plan-title,.availability,.edit-plan,button')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const bounds = node.getBoundingClientRect();
+            return bounds.y + bounds.height / 2;
+          }),
+        );
+      assert.ok(Math.max(...positions) - Math.min(...positions) < 2);
+      assert.ok(
+        await created
+          .locator('button')
+          .evaluate(
+            (button) =>
+              button.getBoundingClientRect().top - button.closest('.plan-row')!.getBoundingClientRect().top >=
+              16,
+          ),
+      );
+    }
+    if (process.env.PREVIEW_DIR)
+      await a.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'managed.png' });
+  }
+  await a.getByLabel('Filter by distance').selectOption('42195');
+  assert.equal(await a.locator('.plan-row:visible').count(), 2);
+  await created.getByRole('button', { name: /Disable/ }).click();
+  await customOption.waitFor({ state: 'detached', timeout: 5000 });
+  assert.equal(await unsaved.locator('option[value="steady-42195"]').count(), 1);
+  await unsaved.getByLabel('Distance in km').fill('12');
+  await unsaved.getByText('No plan fits this distance.', { exact: false }).waitFor();
+  await a.getByRole('link', { name: 'Add training plan' }).click();
+  await a.getByLabel('Start with').selectOption('steady-10000');
+  await a.getByLabel('Distance in km').fill('12');
+  await a.getByLabel('Plan name').fill('Park 12K');
+  await a.getByLabel('Enabled for new goals').check();
+  await a.getByRole('button', { name: 'Create plan' }).click();
+  await a.getByRole('status').waitFor();
+  const parkKey = new URL(a.url()).pathname.split('/').pop()!;
+  await unsaved.locator('option[value="' + parkKey + '"]').waitFor({ state: 'attached', timeout: 5000 });
+  assert.equal(await picker.inputValue(), parkKey);
+  assert.equal(await unsaved.locator('#fit').innerText(), '');
+  await unsaved.close();
   await a.setViewportSize({ width: 390, height: 900 });
   await b.goto('/coach');
   await b.getByText('Anthropic (claude-haiku-5-5)', { exact: false }).waitFor();

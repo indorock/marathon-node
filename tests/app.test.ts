@@ -474,7 +474,13 @@ test('admin allowlist, CSRF, model validation, key secrecy and selection persist
   process.env.GEMINI_API_KEY = 'fixture-google-secret';
   await post(a, '/admin/coach', { model: 'claude-unlisted' }, 400);
   await post(a, '/admin/coach', { model });
-  const result = await a.get('/admin').expect(200);
+  await a
+    .get('/admin')
+    .expect(200)
+    .expect(/Training plans/)
+    .expect((res) => assert.doesNotMatch(res.text, /active-model/));
+  await b.get('/admin/coach').expect(403);
+  const result = await a.get('/admin/coach').expect(200);
   assert.match(result.text, /value="claude-haiku-5-5" selected/);
   assert.doesNotMatch(result.text, /fixture-.*-secret/);
   const [settings] = await rows('SELECT * FROM coach_settings');
@@ -482,7 +488,7 @@ test('admin allowlist, CSRF, model validation, key secrecy and selection persist
   await b.get('/coach').expect(/Anthropic \(claude-haiku-5-5\)/);
   delete process.env.ANTHROPIC_API_KEY;
   await b.get('/coach').expect(/Local guidance active/);
-  await a.get('/admin').expect(/saved model is unavailable/);
+  await a.get('/admin/coach').expect(/saved model is unavailable/);
   delete process.env.ADMIN_GOOGLE_SUBS;
   await a.get('/admin').expect(403);
   delete process.env.GEMINI_API_KEY;
@@ -646,4 +652,65 @@ test('plan administration protects edits, existing workouts and pending previews
   assert.deepEqual(await schedule(runner.id, current.id), original);
   await post(a, toggle, { enabled: 'true', revision: 2 });
   await athlete.get('/settings?new=1').expect(/value="district-10k"/);
+});
+
+test('admins can create independent plans for the same distance and new distances', async (t) => {
+  process.env.ADMIN_GOOGLE_SUBS = 'Alex';
+  t.after(() => {
+    delete process.env.ADMIN_GOOGLE_SUBS;
+  });
+  const body = { full_name: 'Marathon plus', km: '42.195', weeks: '12', copy: 'steady-42195', enabled: 'on' };
+  await b.get('/admin/plans/new').expect(403);
+  await post(b, '/admin/plans', body, 403);
+  await a.post('/admin/plans').type('form').send(body).expect(403);
+  for (const invalid of [
+    { weeks: '0' },
+    { weeks: '1.2' },
+    { weeks: '53' },
+    { km: '-1' },
+    { full_name: ' ' },
+  ]) {
+    await post(a, '/admin/plans', { ...body, ...invalid }, 400);
+  }
+  await post(a, '/admin/plans', { ...body, copy: 'missing' }, 404);
+  const [original] = await rows("SELECT * FROM templates WHERE name='steady-42195'");
+  const create = async (values: Record<string, string>) => {
+    const response = await post(a, '/admin/plans', values);
+    const name = new URL(response.headers.location, 'http://localhost').pathname.split('/').pop()!;
+    const [plan] = await rows('SELECT * FROM templates WHERE name=$1', [name]);
+    assert.ok(plan.admin_edited);
+    return plan;
+  };
+  const shorter = await create(body);
+  const longer = await create({ ...body, weeks: '18' });
+  const blank = await create({ km: '12.5', weeks: '4', full_name: 'Town run' });
+  assert.equal(blank.enabled, false);
+  assert.equal(blank.distance, 12500);
+  assert.equal(blank.weeks.length, 4);
+  assert.equal(blank.weeks[3].days[6].activity_type, 'race');
+  assert.equal(shorter.weeks.length, 12);
+  assert.deepEqual(shorter.weeks[0].days, original.weeks[4].days);
+  assert.equal(shorter.weeks[0].week_number, 1);
+  assert.deepEqual(shorter.info, original.info);
+  assert.deepEqual(longer.weeks[2].days, original.weeks[0].days);
+  assert.equal(longer.weeks[17].days[6].activity_type, 'race');
+  assert.deepEqual((await rows("SELECT * FROM templates WHERE name='steady-42195'"))[0], original);
+  const runner = request.agent(app);
+  await login(runner, 'New plan runner');
+  await runner
+    .get('/settings?new=1')
+    .expect(/12 weeks · Marathon plus/)
+    .expect(/18 weeks · Marathon plus/);
+  const [user] = await rows("SELECT id FROM athletes WHERE google_sub='New plan runner'");
+  for (const plan of [shorter, longer]) {
+    await onboard(runner, { template: plan.name, day: add(now, 180) });
+    const g = await active(user.id);
+    assert.equal(g.template, plan.name);
+    assert.equal((await schedule(user.id, g.id)).length, plan.weeks.length * 7);
+  }
+  await post(a, '/admin/plans/' + shorter.name + '/availability', { enabled: 'false', revision: 1 });
+  const choices = (await runner.get('/settings/plans').expect(200)).body.map((p: { name: string }) => p.name);
+  assert.ok(
+    !choices.includes(shorter.name) && choices.includes(longer.name) && !choices.includes(blank.name),
+  );
 });

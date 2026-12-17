@@ -54,7 +54,7 @@ type Draft = z.infer<typeof form> & { version?: number; planRevision?: number; n
 function keepsSchedule(old: Goal | undefined, f: z.infer<typeof form>, distance: number) {
   return old && old.template === (f.template || null) && old.day === f.day && old.distance === distance;
 }
-function canSelect(t: Template | undefined, distance: number) {
+function canSelect(t: Pick<Template, 'enabled' | 'distance'> | undefined, distance: number) {
   return t?.enabled && Math.abs(t.distance - distance) <= 5;
 }
 declare module 'express-session' {
@@ -70,6 +70,36 @@ router.get('/races', async (req, res) => {
     res.status(503).json([]);
   }
 });
+async function planOptions(goal?: Goal) {
+  const templates = await rows<
+    Pick<Template, 'name' | 'full_name' | 'distance' | 'enabled'> & { length: number }
+  >(
+    `SELECT name,full_name,distance,enabled,jsonb_array_length(weeks) AS length
+    FROM templates WHERE enabled OR name=$1 ORDER BY distance,length,full_name,name`,
+    [goal?.template],
+  );
+  return templates.map((t) => {
+    const current = goal?.template === t.name;
+    const keep = current && goal && !canSelect(t, goal.distance);
+    const distance = keep ? goal.distance : t.distance;
+    const duration = t.length + (t.length === 1 ? ' week' : ' weeks');
+    const title = t.full_name.replace(/ · \d+ weeks?$/i, '');
+    return {
+      name: t.name,
+      distance,
+      label: (keep ? 'Keep current schedule · ' : '') + distance / 1000 + ' km · ' + duration + ' · ' + title,
+      keepDay: keep ? goal.day : undefined,
+      selected: goal ? current : t.name === 'steady-42195' && distance === 42195,
+    };
+  });
+}
+router.get('/settings/plans', async (req, res) => {
+  const [goal] = req.query.goal
+    ? await rows<Goal>(goalQuery + ' AND g.id=$2', [req.session.uid, id.parse(req.query.goal)])
+    : [];
+  if (req.query.goal && !goal) throw new Problem('Goal unavailable', 404);
+  res.json(await planOptions(goal));
+});
 router.get('/settings', async (req, res) => {
   const goals = await rows<Goal>(goalQuery + ' ORDER BY active DESC,g.id DESC', [req.session.uid]);
   const goal = req.query.new
@@ -77,14 +107,10 @@ router.get('/settings', async (req, res) => {
     : req.query.edit
       ? goals.find((g) => g.id === id.parse(req.query.edit))
       : goals[0];
-  const templates = await rows(
-    'SELECT name,full_name,distance,enabled FROM templates WHERE enabled OR name=$1 ORDER BY distance,full_name',
-    [goal?.template],
-  );
   res.render('settings', {
     goals,
     goal,
-    templates,
+    templates: await planOptions(goal),
     signature: goal?.provider_id ? signature(goal as Required<Goal>) : '',
   });
 });

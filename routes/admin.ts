@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Problem } from '../lib/auth';
 import { coachSettings, selectModel } from '../lib/models';
-import plans from './adminPlans';
+import plans, { listPlans } from './adminPlans';
 
 const admin = Router();
 admin.use((_req, res, next) => {
@@ -9,11 +9,12 @@ admin.use((_req, res, next) => {
   next();
 });
 admin.use('/plans', plans);
-admin.get('/', async (req, res) => {
-  res.render('admin', { ...(await coachSettings()), saved: req.query.saved === '1' });
+admin.get('/', listPlans);
+admin.get('/coach', async (req, res) => {
+  res.render('admin-coach', { ...(await coachSettings()), saved: req.query.saved === '1' });
 });
 admin.post('/coach', async (req, res) => {
   await selectModel(req.body.model);
-  res.redirect(303, '/admin?saved=1');
+  res.redirect(303, '/admin/coach?saved=1');
 });
 export default admin;

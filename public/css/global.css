@@ -211,7 +211,22 @@ fieldset {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
-  gap: 0 18px;
+  gap: 16px 18px;
+  margin-block: 18px;
+}
+.grid > label {
+  margin: 0;
+}
+.grid > button {
+  align-self: end;
+}
+.grid:has(> label:nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 550px) {
+  .grid:has(> label:nth-child(4):last-child) {
+    grid-template-columns: 1fr;
+  }
 }
 .row {
   display: flex;
@@ -342,8 +357,17 @@ main:not(:has(.countdown)) {
 main:not(:has(.countdown)) > section,
 .reports > section {
   border-top: 2px solid var(--ink);
-  padding: 20px 0 6px;
-  margin-top: 24px;
+  padding: 22px 0 8px;
+  margin-top: 26px;
+}
+main section > small + h2 {
+  margin-top: 8px;
+}
+main:not(:has(.countdown)) > section > .row:has(h2) {
+  margin-bottom: 14px;
+}
+main:not(:has(.countdown)) > section > .row h2 {
+  margin-bottom: 0;
 }
 main:not(:has(.countdown)) > section h2 {
   margin-bottom: 12px;
@@ -355,6 +379,58 @@ main:not(:has(.countdown)) > form > section {
 main:not(:has(.countdown)) > form > section {
   border-top: 2px solid var(--ink);
   padding: 18px 0;
+}
+main form > :is(p, label, fieldset) + button,
+main form > button + button {
+  margin-top: 6px;
+}
+main form > button + button {
+  margin-left: 6px;
+}
+main form > button + a {
+  margin-left: 12px;
+}
+main :is(button, input, select, textarea):focus-visible {
+  outline-width: 2px;
+  outline-offset: 2px;
+}
+main section > form > button,
+main form > .plan-save > button {
+  padding-inline: 18px;
+}
+details[open] > form > label:first-of-type {
+  margin-top: 0;
+}
+.saved-goal,
+.day-status {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--fine);
+  padding: 12px 0;
+}
+.saved-goal time {
+  font-size: 15px;
+  color: var(--sub);
+}
+.saved-goal .edit-plan {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.day-status p {
+  margin: 0;
+}
+.day-status:last-of-type {
+  margin-bottom: 12px;
+}
+@media (max-width: 620px) {
+  .saved-goal .plan-title {
+    flex-basis: 100%;
+  }
+  .saved-goal {
+    gap: 4px 10px;
+  }
 }
 main:not(:has(.countdown)) > .hero {
   display: grid;
@@ -1211,63 +1287,166 @@ meter.planned::-moz-meter-bar {
 }
 
 /* Training plan administration */
-.admin-tabs {
-  display: flex;
-  gap: 26px;
-  margin-top: 14px;
-  border-bottom: 1px solid var(--line);
+
+.admin-settings {
+  position: relative;
+  padding: 0;
 }
-.admin-tabs a {
-  padding: 10px 0;
-  color: var(--sub);
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-}
-.admin-tabs a[aria-current],
-.admin-tabs a:hover {
+.admin-settings summary {
   color: var(--blue);
-  border-color: currentColor;
+  padding: 8px 0;
+}
+.admin-settings a {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--blue);
+  padding: 13px 22px;
+  white-space: nowrap;
+  box-shadow: 0 6px 12px #101d3114;
+  text-decoration: none;
+}
+.admin-settings a:hover {
+  background: var(--wash);
+  text-decoration: underline;
+}
+.admin-toolbar + .plan-heading {
+  margin-top: 4px;
+}
+.add-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 10px 16px;
+  border-radius: 3px;
+  background: #075bb9;
+  color: white;
+  text-decoration: none;
+}
+.add-plan:hover {
+  background: #054991;
+  color: white;
+}
+.add-plan span {
+  font-size: 22px;
+  line-height: 1;
+}
+.plan-filters {
+  color: var(--deep);
+  margin: 18px 0 6px;
+}
+.plan-filters select {
+  width: auto;
+  max-width: 60%;
+  padding: 6px 8px;
+  font-size: 15px;
+  margin-top: 0;
+  color: var(--ink);
+}
+#plan-length {
+  max-width: 180px;
+}
+#plan-start-hint {
+  color: var(--sub);
+}
+@media (max-width: 500px) {
+  .admin-toolbar + .plan-heading {
+    gap: 8px;
+  }
+  .admin-toolbar + .plan-heading h1 {
+    font-size: clamp(25px, 7.8vw, 34px);
+  }
+  .add-plan {
+    font-size: 14px;
+    padding: 8px 10px;
+    gap: 4px;
+  }
 }
 .plan-heading {
   margin: 24px 0 12px;
 }
-.plan-heading strong,
-.plan-group h3 {
+.plan-heading strong {
   color: var(--deep);
 }
 .plan-heading h1 {
   font-size: clamp(34px, 5vw, 50px);
 }
-.plan-group h3 {
-  font: 700 26px/1 var(--display);
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
+
+.plan-columns,
 .plan-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 98px 70px 96px;
+  grid-template-columns: minmax(0, 1fr) 92px 81px 90px 164px;
   align-items: center;
-  gap: 8px 18px;
-  padding: 15px 8px;
-  border-top: 1px solid var(--fine);
+  gap: 18px;
+  padding: 18px 12px;
+}
+.plan-columns {
+  margin-top: 26px;
+  border-bottom: 2px solid var(--ink);
+  padding-block: 0 12px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--sub);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.plan-columns span:last-child {
+  text-align: right;
+}
+.plan-row {
+  border-bottom: 1px solid var(--line);
   scroll-margin: 25vh;
+}
+.plan-row:hover {
+  background: var(--soft);
 }
 .plan-row:target {
   background: var(--wash);
+  box-shadow: inset 3px 0 var(--blue);
 }
 .plan-title {
   color: var(--ink);
+  font-weight: 600;
   font-size: 18px;
   text-decoration: none;
-  line-height: 1.26;
+  line-height: 1.35;
 }
-.plan-title:hover {
+.plan-title:hover,
+.edit-plan:hover {
   text-decoration: underline;
 }
-.plan-title small {
-  display: block;
-  margin-top: 5px;
-  font-weight: 400;
+.plan-km,
+.plan-weeks {
+  color: var(--sub);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.plan-actions {
+  display: flex;
+  gap: 18px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.plan-actions form {
+  margin: 0;
+}
+.plan-actions button {
+  width: 90px;
+  padding: 8px 12px;
+}
+.edit-plan {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  text-decoration: none;
+  min-height: 40px;
+}
+.edit-plan .icon {
+  width: 16px;
 }
 .availability {
   font-weight: 600;
@@ -1287,22 +1466,6 @@ meter.planned::-moz-meter-bar {
 }
 .available::before {
   background: currentColor;
-}
-.edit-plan {
-  text-align: center;
-  text-decoration: none;
-}
-.edit-plan .icon {
-  width: 16px;
-  vertical-align: -5px;
-}
-.plan-row button {
-  width: 100%;
-  padding: 7px;
-}
-.plan-row [role='status'] {
-  grid-column: 1/-1;
-  color: var(--deep);
 }
 .plan-fields,
 .plan-day {
@@ -1328,7 +1491,7 @@ meter.planned::-moz-meter-bar {
 .plan-day {
   grid-template-columns: 54px minmax(130px, 1fr) minmax(0, 3fr);
   border-top: 1px solid var(--fine);
-  padding: 5px 0;
+  padding: 10px 0;
 }
 .plan-day strong {
   font-size: 14px;
@@ -1350,14 +1513,6 @@ meter.planned::-moz-meter-bar {
   padding: 14px 0;
 }
 @media (max-width: 660px) {
-  .plan-row {
-    grid-template-columns: 1fr auto 90px;
-    gap: 10px 16px;
-    padding: 14px 4px;
-  }
-  .plan-title {
-    grid-column: 1/-1;
-  }
   .plan-fields {
     grid-template-columns: 1fr;
   }
@@ -1369,7 +1524,84 @@ meter.planned::-moz-meter-bar {
   .plan-day input {
     grid-column: 1/-1;
   }
-  .plan-group .plan-row button {
-    padding: 7px 4px;
+}
+
+@media (max-width: 780px) {
+  .plan-columns {
+    display: block;
+    border-bottom: 1px solid var(--ink);
+    padding: 0;
+    margin-top: 20px;
+  }
+  .plan-columns span {
+    display: none;
+  }
+  .plan-group {
+    border-bottom: 1px solid var(--line);
+  }
+  .plan-row {
+    grid-template-columns: minmax(0, 1fr) 78px 72px;
+    gap: 12px;
+    padding: 18px 12px;
+    border-bottom: 0;
+  }
+  .plan-row + .plan-row {
+    border-top: 1px solid var(--fine);
+  }
+  .plan-title {
+    grid-column: 1;
+  }
+  .plan-actions {
+    grid-column: 2/-1;
+    justify-self: end;
+    gap: 16px;
+  }
+  .plan-km,
+  .plan-weeks {
+    font-size: 15px;
+  }
+  .plan-row .availability {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .plan-weeks {
+    grid-column: 3;
+  }
+  .plan-km {
+    grid-column: 2;
+  }
+  .plan-title {
+    font-size: 16px;
+  }
+  .plan-actions {
+    grid-row: 2;
+  }
+}
+@media (max-width: 370px) {
+  .plan-row {
+    grid-template-columns: minmax(0, 1fr) 68px 62px;
+    padding-inline: 8px;
+    gap: 10px;
+  }
+  .plan-km,
+  .plan-weeks {
+    font-size: 14px;
+  }
+  .admin-toolbar + .plan-heading {
+    align-items: stretch;
+  }
+  .admin-toolbar + .plan-heading h1 {
+    font-size: 24px;
+  }
+  .admin-toolbar + .plan-heading .add-plan {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .plan-actions {
+    gap: 10px;
+  }
+  .plan-actions button {
+    width: 78px;
+    padding-inline: 6px;
   }
 }

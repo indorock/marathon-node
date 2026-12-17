@@ -1,5 +1,7 @@
 import 'express-async-errors';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import express, { type ErrorRequestHandler } from 'express';
 import session from 'express-session';
 import connect from 'connect-pg-simple';
@@ -12,6 +14,11 @@ import admin from './routes/admin';
 
 export function createApp(identity = google) {
   const app = express();
+  const assets = createHash('sha256');
+  for (const file of ['css/global.css', 'css/print.css', 'js/global.js']) {
+    assets.update(readFileSync(new URL('./public/' + file, import.meta.url)));
+  }
+  app.locals.assetsVersion = assets.digest('hex').slice(0, 12);
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) throw Error('Set SESSION_SECRET (32+ random characters)');
   const prod = process.env.NODE_ENV === 'production';

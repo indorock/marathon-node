@@ -2,4 +2,6 @@
 <label>Distance (m)<input name="meters" min="1" type="number" required value="<%= run.meters %>"></label>
 <label>Duration (seconds)<input name="seconds" min="1" type="number" required value="<%= run.seconds %>"></label>
 <label>Run type<select name="kind"><% for(const k of ['run','easy','long','tempo','intervals','race','benchmark']){ %><option <%= k===run.kind?'selected':'' %>><%= k %></option><% } %></select></label>
-<label>Effort (1–10)<input name="effort" type="number" min="1" max="10" value="<%= run.effort %>"></label></div>
+<label>Effort (1–10)<input name="effort" type="number" min="1" max="10" value="<%= run.effort %>"></label>
+<% if(run.create){ %><button>Add run</button><% } %>
+</div>

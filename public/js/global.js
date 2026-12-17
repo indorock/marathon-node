@@ -16,6 +16,9 @@ theme.onclick = () => {
 document.querySelector('#print')?.addEventListener('click', () => window.print());
 const currentPage = location.pathname.startsWith('/admin/') ? '/admin' : location.pathname;
 document.querySelector('nav a[href="' + currentPage + '"]:not(.brand)')?.setAttribute('aria-current', 'page');
+if (document.querySelector('[data-plans-changed]')) {
+  localStorage.setItem('plansUpdated', String(Date.now()));
+}
 const form = document.querySelector('#goal');
 if (form) {
   const fields = form.elements,
@@ -25,7 +28,7 @@ if (form) {
   const plan = fields.template;
   const fit = document.querySelector('#fit');
   const useDistance = document.querySelector('#use-plan-distance');
-  const plans = [...plan.options].filter((option) => option.value);
+  const choices = () => [...plan.options].filter((option) => option.value);
   const matches = (option) => {
     const difference = Math.abs(Number(option.dataset.distance) - Math.round(fields.km.valueAsNumber * 1000));
     if (option.dataset.keepDay) return difference === 0 && fields.day.value === option.dataset.keepDay;
@@ -45,22 +48,34 @@ if (form) {
           ? 'This plan is for ' + km + ' km. Change the race distance or choose another plan.'
           : '';
     plan.setCustomValidity(message);
+    const count = choices().filter(matches).length;
     fit.textContent =
       message ||
-      (fields.km.value && !plans.some(matches)
-        ? 'No plan fits this distance. Save a race-only goal to log your runs.'
-        : '');
+      (!fields.km.value
+        ? ''
+        : !count
+          ? 'No plan fits this distance. Save a race-only goal to log your runs.'
+          : count > 1
+            ? count + ' training plans available at this distance.'
+            : '');
     useDistance.hidden = !mismatch || !!selected.dataset.keepDay;
     if (mismatch)
       useDistance.textContent = 'Use ' + km + ' km' + (fields.signature.value ? ' as a manual race' : '');
   }
-  function distanceChanged() {
-    defaultDistance = false;
-    // Keep an explicit race-only choice and never default to a specialist plan.
+  function matchPlan() {
     if (!raceOnly && !matches(plan.selectedOptions[0])) {
-      plan.value = plans.find((option) => matches(option) && option.value.startsWith('steady-'))?.value || '';
+      const options = choices().filter(matches);
+      // Prefer the standard plan. Offer a choice when several specialist plans fit.
+      const best =
+        options.find((option) => option.value.startsWith('steady-')) ??
+        (options.length === 1 ? options[0] : null);
+      plan.value = best?.value || '';
     }
     showFit();
+  }
+  function distanceChanged() {
+    defaultDistance = false;
+    matchPlan();
   }
   function applyPlanDistance() {
     fields.km.value = Number(plan.selectedOptions[0].dataset.distance) / 1000;
@@ -73,7 +88,59 @@ if (form) {
     else showFit();
   };
   useDistance.onclick = applyPlanDistance;
-  showFit();
+  matchPlan();
+
+  // Keep the form and unsaved race details intact when an admin changes the catalogue.
+  let version = 0;
+  async function refreshPlans() {
+    const request = ++version;
+    try {
+      const response = await fetch(
+        '/settings/plans' + (fields.goal ? '?goal=' + encodeURIComponent(fields.goal.value) : ''),
+      );
+      if (!response.ok || response.redirected) return;
+      const data = await response.json();
+      if (request !== version) return;
+      const current = choices();
+      if (
+        current.length === data.length &&
+        data.every(
+          (t, i) =>
+            current[i].value === t.name &&
+            current[i].textContent === t.label &&
+            current[i].dataset.keepDay === t.keepDay &&
+            Number(current[i].dataset.distance) === t.distance,
+        )
+      )
+        return;
+      const selected = plan.value;
+      const options = data.map((t) => {
+        const option = new Option(t.label, t.name, t.selected, t.name === selected);
+        option.dataset.distance = t.distance;
+        if (t.keepDay) option.dataset.keepDay = t.keepDay;
+        return option;
+      });
+      plan.replaceChildren(plan.options[0], ...options);
+      const retained = options.some((o) => o.value === selected);
+      plan.value = retained ? selected : '';
+      if (retained || raceOnly) showFit();
+      else if (selected) {
+        showFit();
+        fit.textContent = 'That plan is no longer available. Choose another plan or keep race only.';
+      } else matchPlan();
+    } catch {
+      // Keep using the rendered options while offline. The server validates every preview.
+    }
+  }
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'plansUpdated') refreshPlans();
+  });
+  window.addEventListener('focus', refreshPlans);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) refreshPlans();
+  });
+  plan.addEventListener('focus', refreshPlans);
+  fields.km.addEventListener('focus', refreshPlans);
   let timer,
     seq = 0;
   for (const key of ['name', 'city', 'day', 'km'])
@@ -196,3 +263,65 @@ function openWorkout() {
 }
 openWorkout();
 window.addEventListener('hashchange', openWorkout);
+
+const newPlan = document.querySelector('#new-plan');
+if (newPlan) {
+  const { copy, weeks, km } = newPlan.elements;
+  const hint = document.querySelector('#plan-start-hint');
+  const blankHint = hint.textContent;
+  let enteredLength = false;
+  let enteredDistance = false;
+  function showSource() {
+    const source = copy.selectedOptions[0];
+    const change = Number(weeks.value) - Number(source.dataset.weeks);
+    const lengthNote =
+      change < 0
+        ? 'The last ' + weeks.value + ' weeks will be copied, including race week.'
+        : change > 0
+          ? 'Blank weeks will be added at the start to keep race week at the end.'
+          : 'All weeks and workout guides will be copied.';
+    hint.textContent = copy.value
+      ? lengthNote + ' Review the workouts before enabling the new plan.'
+      : blankHint;
+  }
+  copy.addEventListener('change', () => {
+    if (copy.value) {
+      const source = copy.selectedOptions[0];
+      if (!enteredLength) weeks.value = source.dataset.weeks;
+      if (!enteredDistance) km.value = Number(source.dataset.distance) / 1000;
+    }
+    showSource();
+  });
+  weeks.addEventListener('input', () => {
+    enteredLength = true;
+    showSource();
+  });
+  km.addEventListener('input', () => {
+    enteredDistance = !!km.value;
+  });
+  showSource();
+}
+
+const filterDistance = document.querySelector('#filter-distance');
+if (filterDistance) {
+  filterDistance.hidden = false;
+  filterDistance.onchange = () => {
+    for (const group of document.querySelectorAll('.plan-group')) {
+      group.hidden = !!filterDistance.value && group.dataset.distance !== filterDistance.value;
+    }
+  };
+  filterDistance.onchange();
+}
+
+const menu = document.querySelector('.admin-settings');
+if (menu) {
+  document.addEventListener('click', (event) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+}

@@ -1,7 +1,14 @@
 <%- include('head') %>
 <h1><%= goal?'Edit goal':'Choose your race' %></h1>
 <% if(goals.length){ %><section><div class="row"><h2>Saved goals</h2><a href="/settings?new=1">Add a race</a></div>
-<% for(const g of goals){ %><p><a href="/goals/<%= g.id %>"><%= g.name %> · <%= g.day %></a> <%= g.active?'· Active':'' %> · <a href="/settings?edit=<%= g.id %>">Edit &amp; activate</a></p><% } %></section><% } %>
+<% for(const g of goals){ %>
+  <div class="saved-goal">
+    <a class="plan-title" href="/goals/<%= g.id %>"><%= g.name %></a>
+    <time datetime="<%= g.day %>"><%= g.day %></time>
+    <% if(g.active){ %><span class="availability available">Active</span><% } %>
+    <a class="edit-plan" href="/settings?edit=<%= g.id %>"><%- include('icon',{name:'edit'}) %> <%= g.active?'Edit':'Edit & activate' %></a>
+  </div>
+<% } %></section><% } %>
 <form method="post" action="/preview" id="goal">
 <%- include('csrf') %>
 <% if(goal){ %><input name="goal" type="hidden" value="<%= goal.id %>"><% } %>
@@ -19,11 +26,8 @@
 </div>
 <label class="plan-choice" id="training-plan">Training plan<select name="template" aria-describedby="fit">
 <option value="">Race only · no scheduled training</option>
-<% for(const t of templates){
-  const current=goal?.template===t.name;
-  const keep=current && (!t.enabled || Math.abs(goal.distance-t.distance)>5);
-%>
-  <option data-distance="<%= keep?goal.distance:t.distance %>" <% if(keep){ %>data-keep-day="<%= goal.day %>"<% } %> value="<%= t.name %>" <%= (goal?current:t.name==='steady-42195' && t.distance===42195)?'selected':'' %>><%= keep?'Keep current schedule · ':'' %><%= t.full_name %> · <%= (keep?goal.distance:t.distance)/1000 %> km</option>
+<% for(const t of templates){ %>
+  <option data-distance="<%= t.distance %>" <% if(t.keepDay){ %>data-keep-day="<%= t.keepDay %>"<% } %> value="<%= t.name %>" <%= t.selected?'selected':'' %>><%= t.label %></option>
 <% } %>
 </select></label>
 <p id="fit" role="status"></p>
