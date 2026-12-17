@@ -11,7 +11,7 @@ module.exports = {
         instances: 1,
         max_memory_restart: '2048M',
         env: {
-            PORT: 4000,
+            PORT: 4999,
             HOST: '127.0.0.1',
             HOSTNAME: '127.0.0.1',
         },
