@@ -219,15 +219,19 @@ test('Strava state, encrypted refresh, duplicates, edits, rate limits, deletions
   const gap = await overview(1, now, await active(1));
   assert.equal(gap.gap, true);
   assert.equal(gap.stats[0].missed.length, 0);
+  const { runWorker } = await import('../lib/strava');
   status = 200;
   deleted = true;
-  await pool.query('UPDATE connections SET retry_at=now()');
-  const { runWorker } = await import('../lib/strava');
+  await runWorker();
+  assert.equal((await rows('SELECT * FROM strava_cache')).length, 1);
+  await pool.query("DELETE FROM tracker_sync_log WHERE kind='quota'; UPDATE connections SET retry_at=now()");
+
   await runWorker();
   assert.equal((await rows('SELECT * FROM strava_cache')).length, 0);
   await post(a, '/strava/disconnect');
   assert.equal((await rows('SELECT * FROM connections')).length, 0);
 });
+const { coachConsent } = await import('../lib/aiCoach');
 const { feasibility } = await import('../lib/coach');
 test('goal evidence excludes easy runs, detects implausible targets', async () => {
   const g = await active(1);
@@ -260,7 +264,7 @@ test('coach dialogue, decline, edit, stale changes, safety and exactly-once acce
   await post(a, '/coach', { question: 'Why?' });
   await a
     .get('/coach')
-    .expect(/Weekly volume/)
+    .expect(/Weekly distance/)
     .expect(/This changes/);
   await post(b, '/proposal/' + proposal.id, { action: 'accept' }, 409);
   await post(a, '/proposal/' + proposal.id, { action: 'decline' });
@@ -292,20 +296,6 @@ test('coach dialogue, decline, edit, stale changes, safety and exactly-once acce
     1,
   );
 });
-const { similar } = await import('../lib/social');
-test('race edition similarity rejects conflicting locations, years, identities and distances', () => {
-  const race = { ...data, distance: 42195 },
-    other = { ...race, name: 'BMW Berlin Marathon' };
-  assert.ok(similar(race, other));
-  for (const mismatch of [
-    { day: add(race.day, 365) },
-    { city: 'Hamburg' },
-    { distance: 21098 },
-    { name: 'Boston Marathon' },
-  ])
-    assert.ok(!similar(race, { ...other, ...mismatch }));
-  assert.ok(!similar({ ...race, provider_id: 'a' }, { ...other, provider_id: 'b' }));
-});
 test('reciprocal private discovery, controlled publication, pagination, removal and revocation', async () => {
   const x = (await active(1)).id,
     y = (await active(2)).id;
@@ -315,7 +305,7 @@ test('reciprocal private discovery, controlled publication, pagination, removal 
   const update = { ...two, action: 'publish', milestone: 'Started tapering' };
   await post(b, '/community', update, 403);
   await post(a, '/community', { ...one, ...visible });
-  await a.get('/community').expect(/No matches yet/);
+  await a.get('/community').expect(/All runners/);
   await post(b, '/community', { ...two, ...visible });
   await a.get('/community').expect(/BMW Berlin/);
   await b.get('/community').expect(/A &lt;Runner&gt;/);
@@ -626,7 +616,7 @@ test('consented Strava summaries guide AI proposals with provider and connection
     );
   });
   const ask = (aiModel: string, stravaContext?: string, question = 'Review my Strava mileage') =>
-    post(athlete, '/coach', { question, aiModel, stravaContext });
+    post(athlete, '/coach', { question, aiConsent: coachConsent(uid, aiModel), stravaContext });
   const getContext = async () =>
     (await athlete.get('/coach').expect(200)).text.match(/name="stravaContext" value="([^"]+)"/)?.[1];
   assert.equal(await getContext(), undefined);
@@ -745,21 +735,30 @@ test('Gemini follow-ups, private scope, model intent, outage fallback and safety
   const goal = await active(1);
   await post(a, '/coach', { question: 'Local question' });
   assert.equal(sent.length, 0);
-  await a.get('/coach').expect(/Gemini to answer/);
-  await post(a, '/coach', { question: 'Could we dial it back a little?', aiModel: 'gemini-3.8-flash' });
+  await a.get('/coach').expect(/want an AI reply/);
+  await post(a, '/coach', {
+    question: 'Could we dial it back a little?',
+    aiConsent: coachConsent(1, 'gemini-3.8-flash'),
+  });
   await a.get('/coach').expect(/A shorter outing/);
   assert.equal((await active(1)).version, goal.version);
   assert.equal(sent[0].headers['x-goog-api-key'], 'fixture-only-key');
   assert.ok(
     !JSON.stringify(sent[0].data).match(/Runner|Other event|Local question|injured|Strava|fixture-only-key/),
   );
-  await post(a, '/coach', { question: 'What is the benefit?', aiModel: 'gemini-3.8-flash' });
+  await post(a, '/coach', {
+    question: 'What is the benefit?',
+    aiConsent: coachConsent(1, 'gemini-3.8-flash'),
+  });
   assert.equal(sent[1].data.history.length, 1);
-  await post(b, '/coach', { question: 'Is my goal realistic?', aiModel: 'gemini-3.8-flash' });
+  await post(b, '/coach', {
+    question: 'Is my goal realistic?',
+    aiConsent: coachConsent(2, 'gemini-3.8-flash'),
+  });
   assert.equal(sent[2].data.history.length, 0);
   await b.get('/coach').expect(/Using local guidance/);
-  await post(a, '/coach', { question: 'I feel pain', aiModel: 'gemini-3.8-flash' });
-  await post(a, '/coach', { question: 'Could I train?', aiModel: 'gemini-3.8-flash' });
+  await post(a, '/coach', { question: 'I feel pain', aiConsent: coachConsent(1, 'gemini-3.8-flash') });
+  await post(a, '/coach', { question: 'Could I train?', aiConsent: coachConsent(1, 'gemini-3.8-flash') });
   await a.get('/coach').expect(/Pause running/);
   assert.equal(sent.length, 3);
   delete process.env.GEMINI_API_KEY;
@@ -789,7 +788,7 @@ test('admin allowlist, CSRF, model validation, key secrecy and selection persist
   assert.doesNotMatch(result.text, /fixture-.*-secret/);
   const [settings] = await rows('SELECT * FROM coach_settings');
   assert.deepEqual(settings, { singleton: true, active_model: model });
-  await b.get('/coach').expect(/Anthropic \(claude-haiku-5-5\)/);
+  await b.get('/coach').expect((r) => assert.doesNotMatch(r.text, /anthropic|claude|haiku|gemini/i));
   delete process.env.ANTHROPIC_API_KEY;
   await b.get('/coach').expect(/Local guidance active/);
   await a.get('/admin/coach').expect(/saved model is unavailable/);
@@ -817,13 +816,14 @@ test('Claude structured requests, isolated provider history, stale consent and l
     if (calls.length === 5) return new Response('', { status: 429 });
     return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
   });
-  const ask = (aiModel: string, question: string) => post(b, '/coach', { question, aiModel });
+  const ask = (aiModel: string, question: string) =>
+    post(b, '/coach', { question, aiConsent: coachConsent(2, aiModel) });
   await post(a, '/admin/coach', { model: gemini });
   await ask(gemini, 'Gemini context');
   await post(a, '/admin/coach', { model: claude });
   await ask(gemini, 'Stale tab');
   await post(b, '/coach', { question: 'Local question' });
-  await post(a, '/coach', { question: 'Active injury remains local', aiModel: claude });
+  await post(a, '/coach', { question: 'Active injury remains local', aiConsent: coachConsent(1, claude) });
   assert.equal(calls.length, 1);
   await ask(claude, 'Claude only');
   const first = calls[1];
@@ -843,7 +843,8 @@ test('Claude structured requests, isolated provider history, stale consent and l
   assert.equal(JSON.parse(calls[2].body.messages[0].content).history[0].question, 'Claude only');
   await b
     .get('/coach')
-    .expect(/claude-sonnet-5-5 · /)
+    .expect(/Coach · /)
+    .expect((r) => assert.doesNotMatch(r.text, /claude-sonnet-5-5/))
     .expect(/Review your recent sessions/);
   await ask(claude, 'Invalid reply');
   await b

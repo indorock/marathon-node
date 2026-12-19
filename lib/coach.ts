@@ -59,7 +59,7 @@ export function fingerprint(g: Goal, now: string, s: Snapshot, c: Check[]) {
     )
     .digest('hex');
 }
-export function feasibility(g: Goal, log: Activity[], now: string) {
+export function feasibility(g: Goal, log: Activity[], now: string, units = 'km') {
   const race = log.find(
     (a) =>
       !a.excluded &&
@@ -82,7 +82,7 @@ export function feasibility(g: Goal, log: Activity[], now: string) {
     ' Your ' +
     race.day +
     ' ' +
-    distance(race.meters) +
+    distance(race.meters, units) +
     ' in ' +
     duration(race.seconds) +
     ' suggests roughly ' +
@@ -111,7 +111,7 @@ function volumeReview(s: Snapshot, g: Goal, now: string, units: string) {
     ' due over the last seven days of this plan.'
   );
 }
-export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Athlete) {
+export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pick<Athlete, 'units'>) {
   const due = s.stats.flatMap((x) => x.due),
     done = s.stats.flatMap((x) => x.done),
     missed = s.stats.flatMap((x) => [...x.missed, ...x.skipped]);
@@ -196,7 +196,8 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Ath
                 : 'Keep the next planned recovery day.');
   return {
     consistency,
-    goal: feasibility(g, s.trainingLog, now),
+    goal: feasibility(g, s.trainingLog, now, user.units),
+    recovery: warning || (over ? over + ' Check how you feel before your next run.' : ''),
     action,
     warning,
     missed,

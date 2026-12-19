@@ -43,6 +43,7 @@ export type Goal = {
   sharing: boolean;
   started: string;
   active: boolean;
+  daily_consent?: string | null;
   source_url?: string;
   provider_id?: string;
 };
@@ -51,7 +52,7 @@ export type Athlete = {
   name: string;
   zone: string;
   units: string;
-  weekly_m: number;
+  weekly_m: number | null;
   available: number[];
 };
 export const goalQuery =

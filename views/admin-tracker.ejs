@@ -1,0 +1,70 @@
+<%- include('head') %>
+<div class="row"><a href="/admin">← Administration</a><a href="/community">Run tracker</a></div>
+<div class="plan-heading"><h1>Run sync</h1></div>
+<% if(notice){ %><p role="status"><%= notice %></p><% } %>
+<section>
+  <form method="post" action="/admin/tracker/slack" class="row">
+    <%- include('csrf') %>
+    <h2 id="slack-sync-label">Slack sync</h2>
+    <button class="slack-switch quiet" role="switch" aria-checked="<%= config.slack_enabled %>"
+      aria-labelledby="slack-sync-label" aria-describedby="slack-sync-help"
+      name="enabled" value="<%= config.slack_enabled?'off':'on' %>">
+      <%= config.slack_enabled?'On':'Off' %><span aria-hidden="true"></span>
+    </button>
+  </form>
+  <p id="slack-sync-help">Controls Slack activity posts, route maps, weekly recaps, test messages and Coach DMs for everyone. Strava imports, the run tracker and email continue when Slack is off.</p>
+  <form method="post" action="/admin/tracker/slack/date">
+    <%- include('csrf') %>
+    <div class="slack-date">
+      <label>Post activities after
+        <input type="date" name="after" value="<%= config.post_after %>" min="0001-01-01" max="9999-12-31" required aria-describedby="slack-date-help">
+      </label>
+      <button>Save date</button>
+      <% if(config.post_after){ %><button class="quiet" name="clear" value="yes" formnovalidate>Clear date</button><% } %>
+    </div>
+    <small id="slack-date-help">Only activities logged after this day count toward Slack posts and weekly rankings. The cutoff applies to automatic and forced syncs.</small>
+  </form>
+  <% if(!config.slack_enabled){ %><p><small>Turning Slack back on can post eligible unsent activities within the sync window.</small></p><% } %>
+</section>
+<section>
+  <div class="row"><h2>Strava · <%= status %></h2><small><%= config.checked_at?'Last automatic check · '+config.checked_at.toLocaleString('en-GB',{timeZone:user.zone}):'No automatic checks yet' %></small></div>
+  <% if(config.problem){ %><p role="alert"><%= config.problem %></p><% } %>
+  <% if(config.cooldown && config.cooldown>new Date()){ %><p role="alert">Strava quota exhausted. Retry after <%= config.cooldown.toLocaleString('en-GB',{timeZone:user.zone}) %>.</p><% } %>
+  <p><strong><%= connections.total %> Strava connections</strong> · <%= connections.failed %> with sync problems</p>
+  <p><strong><%= counts.posted %> Slack posts</strong> · <%= counts.recent %> in the last 7 days · <%= counts.uncertain %> unconfirmed deliveries</p>
+  <form method="post" action="/admin/tracker/sync" class="grid"><%- include('csrf') %>
+    <label>Sync lookback<select name="days"><option value="2">2 days</option><option value="7">1 week</option><option value="14" selected>2 weeks</option><option value="30">30 days</option></select></label>
+    <button>Force sync</button>
+  </form>
+  <% if(config.post_after){ %><p>Only activities after <strong><%= config.post_after %></strong> within the lookback window can post to Slack.</p><% } %>
+  <small>Refreshes eligible feeds even when automatic polling is paused. <%= config.slack_enabled?'Unposted activities can go to the configured Slack channel.':'Slack sync is off, so no messages will be sent.' %></small>
+</section>
+<section>
+  <h2>Slack and sync rules</h2>
+  <div class="grid">
+    <div><small>Slack destination</small><h3><%= config.channel?'#'+config.channel_name:'No channel' %></h3></div>
+    <div><small>Activity filter</small><h3><%= config.runs_only?'Runs only':'All sports' %></h3></div>
+    <div><small>Automatic sync</small><h3><%= config.enabled?'Every '+config.minutes+' minutes':'Paused' %></h3></div>
+  </div>
+  <% if(!slack || !config.channel){ %>
+    <p>Set <code>SLACK_BOT_TOKEN</code> and <code>SLACK_CHANNEL_ID</code> to enable Slack posts. The tracker works without Slack.</p>
+  <% }else if(config.slack_enabled){ %>
+    <p>Public Strava activities post to <strong>#<%= config.channel_name %></strong> (<%= config.channel %>) with available route maps 30 minutes after they end.</p>
+    <% if(!publicMaps){ %><p role="status">Route images use Slack uploads. Grant the bot <code>files:write</code> and reinstall it, or set <code>SLACK_MAP_BASE_URL</code> to Stride’s public HTTPS origin.</p><% } %>
+  <% } %>
+  <small>The destination, activity filter and polling interval come from the server and worker environment.</small>
+</section>
+<section><h2>Weekly Slack preview</h2>
+<p>With Slack sync on, automatic polling posts the previous week’s top ten once after Monday 09:00 in Berlin when there are shared runs.</p>
+<p class="recap"><%= preview %></p>
+<% if(config.slack_enabled&&slack&&testChannel&&testChannel!==config.channel){ %>
+<form method="post" action="/admin/tracker/test"><%- include('csrf') %>
+<input type="hidden" name="requestId" value="<%= requestId %>">
+<button class="quiet">Send sample recap to <%= testChannel %></button>
+<small>Uses a fictional runner.</small></form>
+<% } %></section>
+<section><h2>Invite runners</h2>
+<% if(!restricted){ %><p role="alert">Anyone who can sign in with Google can see this community. Restrict Google access or set MEMBER_GOOGLE_SUBS before sharing this link.</p><% } %>
+<p>Each runner signs in to Stride and connects their own Strava account.</p>
+<div class="row"><a href="/join" id="invite-link">Open invitation</a><button type="button" class="quiet" id="copy-invite">Copy link</button></div>
+</section></main></body></html>

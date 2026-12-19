@@ -3,5 +3,8 @@
 <label>Duration (seconds)<input name="seconds" min="1" type="number" required value="<%= run.seconds %>"></label>
 <label>Run type<select name="kind"><% for(const k of ['run','easy','long','tempo','intervals','race','benchmark']){ %><option <%= k===run.kind?'selected':'' %>><%= k %></option><% } %></select></label>
 <label>Effort (1–10)<input name="effort" type="number" min="1" max="10" value="<%= run.effort %>"></label>
+<label>Title (optional)<input name="title" maxlength="120" value="<%= run.title %>"></label>
+<label>Elevation gain (m, optional)<input name="elevation" type="number" min="0" max="100000" value="<%= run.elevation %>"></label>
+<label><input type="checkbox" name="shared" value="yes" <%= run.create||run.shared?'checked':'' %>> Share with all runners</label>
 <% if(run.create){ %><button>Add run</button><% } %>
 </div>

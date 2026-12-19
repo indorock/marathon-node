@@ -6,6 +6,7 @@ import { rows } from '../db/pg';
 declare module 'express-session' {
   interface SessionData {
     uid?: number;
+    joining?: boolean;
     csrf: string;
     google?: { state: string; nonce: string; until: number };
   }
@@ -40,7 +41,20 @@ export const google = {
     return { sub: payload.sub, name: payload.name || 'Runner' };
   },
 };
+export function isMember(sub: string) {
+  const members = process.env.MEMBER_GOOGLE_SUBS?.trim();
+  return Boolean(sub && (!members || members.split(',').some((id) => id.trim() === sub)));
+}
+function requireMembership(sub: string) {
+  if (!isMember(sub))
+    throw new Problem('This Stride community is for invited members only.', 403);
+}
 export function authentication(app: Express, identity: typeof google) {
+  app.get('/join', (req, res) => {
+    if (req.session.uid) return res.redirect(303, '/activities#strava');
+    req.session.joining = true;
+    res.redirect(303, '/login');
+  });
   app.get('/login', (_, res) => res.render('login'));
   app.post('/auth/google', (req, res) => {
     const state = token(),
@@ -61,14 +75,16 @@ export function authentication(app: Express, identity: typeof google) {
     const profile = await identity.verify(req.query.code, entry.nonce).catch(() => {
       throw new Problem('Google sign-in failed. Please try again.', 403);
     });
+    requireMembership(profile.sub);
     const [user] = await rows(
       'INSERT INTO athletes(google_sub,name) VALUES($1,$2) ON CONFLICT(google_sub) DO UPDATE SET google_sub=excluded.google_sub RETURNING id',
       [profile.sub, profile.name],
     );
+    const joining = req.session.joining;
     await new Promise<void>((ok, fail) => req.session.regenerate((e) => (e ? fail(e) : ok())));
     req.session.uid = user.id;
     req.session.csrf = token();
-    res.redirect(303, '/');
+    res.redirect(303, joining ? '/activities#strava' : '/');
   });
   app.use(async (req, res, next) => {
     if (!req.session.uid) return res.redirect(303, '/login');
@@ -78,6 +94,7 @@ export function authentication(app: Express, identity: typeof google) {
     );
     if (!user) return res.redirect(303, '/login');
     const { google_sub, ...athlete } = user;
+    requireMembership(google_sub);
     res.locals.user = athlete;
     res.locals.accountId = google_sub;
     res.locals.isAdmin =

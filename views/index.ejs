@@ -3,13 +3,24 @@
 <% if(calendar){ %>
   <%- include('calendar') %>
 <% }else{ %>
+  <% if(review && review.day===now){ %>
+    <div class="row <%= review.recovery?'coach-alert':'coach-update' %>" role="status">
+      <strong><%= review.recovery?'Coach · Recovery check before your next run':'Coach · Your daily training review is ready' %></strong>
+      <a href="/coach#daily">Read review</a>
+    </div>
+  <% } %>
   <%- include('program') %>
   <div class="reports">
   <%- include('progress') %>
   <section id="feed">
-    <div class="row"><h2>Following</h2><a href="/community">Find runners</a></div>
+    <div class="row"><h2>Run tracker</h2><a href="/community">All runners</a></div>
+    <% for(const r of recent){ %>
+      <p><strong><%= r.name %></strong> · <%= r.title %> · <%= p.distance(r.meters,user.units) %> · <time><%= r.day %></time></p>
+    <% } %>
+    <% if(!recent.length){ %><p>No shared runs yet. <a href="/activities#log-run">Log a run</a></p><% } %>
+    <h3>Milestones from runners you follow</h3>
     <% if(!social.posts.length){ %>
-      <p>No updates yet. Follow runners preparing for your race to see their milestones.</p>
+      <p>No updates yet. Follow runners in the community to see their milestones.</p>
     <% } %>
     <% for(const post of social.posts){ %>
       <p><strong><%= post.name %></strong> · <%= post.milestone %> · <time><%= p.today(user.zone,post.created) %></time></p>

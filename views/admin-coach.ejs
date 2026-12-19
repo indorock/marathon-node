@@ -21,7 +21,7 @@
           </optgroup>
         <% } %>
       </select>
-    <p>Athletes choose whether to use the selected model for each question. Earlier conversations stay with their original provider.</p>
+    <p>Athletes choose whether to use the selected model for each question. Changing models pauses daily AI reviews until athletes opt in again. Earlier conversations stay with their original provider.</p>
     <% if(active){ %>
       <p><small>Strava summaries · <%= stravaProviderAllowed(active.provider)?'Available with athlete consent for '+active.company:'Local coaching only for this provider' %></small></p>
     <% } %>

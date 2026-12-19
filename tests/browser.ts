@@ -13,6 +13,11 @@ await seed();
 process.env.ADMIN_GOOGLE_SUBS = 'fixture-1';
 process.env.ANTHROPIC_API_KEY = 'fixture-claude';
 process.env.GEMINI_API_KEY = 'fixture-google';
+process.env.COACH_SLACK_CLIENT_ID = 'fixture';
+process.env.COACH_SLACK_CLIENT_SECRET = 'fixture-secret';
+process.env.COACH_SLACK_TOKEN_KEY = Buffer.alloc(32, 2).toString('base64');
+process.env.RESEND_API_KEY = 'fixture-resend';
+process.env.COACH_EMAIL_FROM = 'test@example.com';
 process.env.GOOGLE_CLIENT_ID = 'fixture-client';
 process.env.GOOGLE_CLIENT_SECRET = 'fixture-secret';
 process.env.STRAVA_CLIENT_ID = '123';
@@ -40,6 +45,7 @@ try {
     const page = await context.newPage();
     pages.push(page);
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(15000);
     page.on('pageerror', (err) => errors.push(err.message));
     // Intercept the external request after Chromium has enforced CSP on the 303.
     const cdp = await page.context().newCDPSession(page);
@@ -110,7 +116,13 @@ try {
       await picker.selectOption('steady-42195');
     }
     await page.getByLabel('Goal time').fill('04:00:00');
+    await page.locator('[name=weekly]').fill('20');
+    await page.getByLabel('Preferred units').selectOption('mi');
+    assert.equal(await page.getByLabel('How far do you run each week? (mi)').inputValue(), '12.4');
+    await page.getByLabel('Preferred units').selectOption('km');
+    assert.equal(await page.locator('[name=weekly]').inputValue(), '20');
     await click('Preview schedule');
+    await page.getByText(/Peak training week/).waitFor();
     await click('Activate goal');
     const remaining = page.getByLabel('60 days to go');
     await remaining.waitFor();
@@ -222,12 +234,13 @@ try {
               .getByText('Review my mileage and adjust my next workout if needed.', { exact: false })
               .first()
               .waitFor();
-            assert.equal(await page.locator('[name=aiModel]').count(), 0);
+            assert.equal(await page.locator('[name=aiConsent]').count(), 0);
             process.env.STRAVA_AI_PROVIDERS = 'anthropic,gemini';
             await page.reload();
-            await click('Review locally');
+            await click('How’s my training going?');
             assert.equal(aiCalls.length, 0);
-            await click('Review mileage with Claude');
+            await page.getByLabel(/using my Strava training summary/).check();
+            await click('Review mileage and next workout');
             await page.getByText('Your Strava run counts', { exact: false }).first().waitFor();
             assert.equal(aiCalls.length, 1);
             assert.equal(aiCalls[0].weeks[0].strava.meters, 6200);
@@ -257,7 +270,47 @@ try {
           path: process.env.PREVIEW_DIR + '/' + width + (path.slice(1) || 'home') + '.png',
         });
     }
-    await page.getByLabel('Show my display name', { exact: false }).check();
+    const notifications = await page.goto('/coach/notifications');
+    assert.match(
+      notifications!.headers()['content-security-policy'],
+      /form-action 'self' https:\/\/slack\.com;/,
+    );
+    await page.getByLabel('Email address').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await click('Connect Slack');
+    await page.waitForURL('https://slack.com/oauth/v2/authorize?*');
+    await page.goto('/community');
+    await page.locator('.tracker-entry').first().getByText('4.5 km').waitFor();
+    if (width === 390) {
+      await page.getByRole('link', { name: 'Run sync' }).click();
+      await page.getByText('Every 10 minutes', { exact: true }).waitFor();
+      assert.equal(await page.locator('form[action="/admin/tracker"]').count(), 0);
+      await page.getByRole('button', { name: 'Force sync' }).waitFor();
+      const slack = page.getByRole('switch', { name: 'Slack sync' });
+      assert.equal(await slack.getAttribute('aria-checked'), 'true');
+      await slack.click();
+      await page.getByText('Slack sync is off for everyone.').waitFor();
+      await page.reload();
+      assert.equal(await slack.getAttribute('aria-checked'), 'false');
+      const cutoff = page.getByLabel('Post activities after');
+      await cutoff.fill('2028-02-29');
+      await click('Save date');
+      await page.getByText('Slack will include only activities after 2028-02-29.').waitFor();
+      await page.reload();
+      assert.equal(await cutoff.inputValue(), '2028-02-29');
+      assert.equal(await slack.getAttribute('aria-checked'), 'false');
+      if (process.env.PREVIEW_DIR)
+        await page.screenshot({ path: process.env.PREVIEW_DIR + '/slack-date.png' });
+      await slack.press('Space');
+      await page.getByText('Slack sync is on for everyone.').waitFor();
+      assert.equal(await cutoff.inputValue(), '2028-02-29');
+      await click('Clear date');
+      await page.getByText('Slack date filter cleared.').waitFor();
+      assert.equal(await cutoff.inputValue(), '');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByRole('link', { name: 'Run tracker', exact: true }).click();
+    }
+    await page.getByLabel('Show my race', { exact: false }).check();
     await page.getByLabel('Share my published', { exact: false }).check();
     await click('Save visibility');
     await page.goto('/');
@@ -402,10 +455,11 @@ try {
   await unsaved.close();
   await a.setViewportSize({ width: 390, height: 900 });
   await b.goto('/coach');
-  await b.getByText('Anthropic (claude-haiku-5-5)', { exact: false }).waitFor();
+  await b.getByLabel(/want an AI reply/).waitFor();
+  assert.doesNotMatch(await b.content(), /anthropic|claude|haiku|gemini/i);
   await b.goto('/community');
   await a.goto('/community');
-  await a.locator('details').filter({ hasText: 'Runner 2' }).getByText('Confirm match and follow').click();
+  await a.locator('details').filter({ hasText: 'Runner 2' }).getByText('Follow milestones').click();
   await b.getByText('Publish to followers').click();
   await a.goto('/');
   await a.getByText('Completed a training week', { exact: false }).waitFor();

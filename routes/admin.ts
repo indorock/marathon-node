@@ -1,3 +1,4 @@
+import { trackerAdmin } from './tracker';
 import { Router } from 'express';
 import { Problem } from '../lib/auth';
 import { coachSettings, selectModel } from '../lib/models';
@@ -9,6 +10,7 @@ admin.use((_req, res, next) => {
   if (!res.locals.isAdmin) throw new Problem('Administrator access required.', 403);
   next();
 });
+admin.use('/tracker', trackerAdmin);
 admin.use('/plans', plans);
 admin.get('/', listPlans);
 admin.get('/coach', async (req, res) => {

@@ -1,31 +1,106 @@
 <%- include('head') %>
-<h1>Race community</h1>
+<div class="row"><h1>Run tracker</h1><a href="/activities#log-run">+ Log a run</a></div>
+<div class="tracker-links"><a href="#members"><%= people.length %> <%= people.length===1?'member':'members' %></a><a href="#ranking">Weekly top 10</a><a href="#sharing">Sharing</a>
+<% if(isAdmin){ %><a href="/admin/tracker">Run sync</a><% } %></div>
+<div class="tracker-dashboard">
+  <dl class="tracker-stats">
+    <div><dt>Shared <%= config.runs_only?'runs':'activities' %></dt><dd><%= totals.total %></dd><small><%= totals.recent %> in the last 7 days</small></div>
+    <div><dt>Total distance</dt><dd><%= p.distance(totals.meters,user.units) %></dd><small>Across <%= totals.runners %> <%= totals.runners===1?'runner':'runners' %></small></div>
+    <div><dt>Moving time</dt><dd><%= Math.floor(totals.seconds/3600) %>h <%= Math.floor(totals.seconds/60)%60 %>m</dd><small>All shared activities</small></div>
+    <div><dt>Run sync</dt><dd class="sync-state"><%= status %></dd><small><%= config.checked_at?'Checked '+config.checked_at.toLocaleString('en-GB',{timeZone:user.zone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Every '+config.minutes+' min' %></small></div>
+  </dl>
+  <div class="tracker-columns">
+    <section id="recent">
+      <div class="row"><h2>Recent activity</h2><small>All distances</small></div>
+      <% if(!entries.length){ %>
+        <div class="tracker-empty"><%- include('icon',{name:'shoe'}) %><h3>No shared activities yet</h3>
+        <p>Share a run from your log to start the feed.</p><a href="/activities">Open run log</a></div>
+      <% } %>
+      <% for(const r of entries){ %>
+        <article class="tracker-entry">
+          <div class="row">
+            <h3><%= r.title %></h3>
+            <% if(r.external_id){ %><a href="https://www.strava.com/activities/<%= r.external_id %>">View on Strava ↗</a>
+            <% }else if(r.athlete===user.id){ %>
+              <form action="/community/hide" method="post"><%- include('csrf') %>
+                <input type="hidden" name="activity" value="<%= r.key.slice('local-'.length) %>">
+                <button class="quiet">Stop sharing</button>
+              </form>
+            <% } %>
+          </div>
+          <p><strong><%= r.name %></strong> · <time datetime="<%= r.external_id?r.started.toISOString():r.day %>"><%= r.external_id?r.started.toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:user.zone}):new Date(r.day).toLocaleDateString('en-GB',{dateStyle:'medium',timeZone:'UTC'}) %></time><%= r.external_id?' · '+r.sport:'' %></p>
+          <dl>
+            <div><dt>Distance</dt><dd><%= p.distance(r.meters,user.units) %></dd></div>
+            <div><dt>Pace</dt><dd><%= pace(r,user.units) %></dd></div>
+            <div><dt>Time</dt><dd><%= p.duration(r.seconds) %></dd></div>
+            <div><dt>Elevation</dt><dd><%= r.elevation==null?'—':user.units==='mi'?Math.round(r.elevation*3.28084)+' ft':r.elevation+' m' %></dd></div>
+          </dl>
+        </article>
+      <% } %>
+      <div class="row">
+      <% if(page>1){ %><a href="/community?page=<%= page-1 %>#recent">← Newer</a><% } %>
+      <% if(more){ %><a href="/community?page=<%= page+1 %>#recent">Older activities →</a><% } %>
+      </div>
+    </section>
+    <aside>
+      <section class="tracker-board" id="ranking"><h2>Weekly top 10</h2>
+      <small>From <%= board.start.toLocaleDateString('en-GB',{timeZone:'Europe/Berlin',day:'numeric',month:'short'}) %> · Resets Monday at 09:00 Berlin time</small>
+      <% if(!board.ranking.length){ %><p>No shared runs this week yet.</p><% } %>
+      <ol><% for(const [i,r] of board.ranking.entries()){ %>
+        <li><span><%= i+1 %></span><div><strong><%= r.name %></strong><small><%= r.runs %> <%= r.runs===1?'run':'runs' %></small></div><b><%= p.distance(r.meters,user.units) %></b></li>
+      <% } %></ol></section>
+      <section id="members"><h2>All runners</h2>
+      <% for(const r of people){ %>
+        <% if(!r.id || r.athlete===user.id){ %>
+          <div class="member-name"><%= r.display %><%= r.athlete===user.id?' · You':'' %></div>
+        <% }else{ %>
+        <details <%= r.state==='dismissed'?'':'open' %>>
+          <summary><%= r.display %> <%= r.incoming==='following'?'· Follows you':'' %> <%= r.state==='dismissed'?'· Dismissed':'' %></summary>
+          <small><%= r.name %> · <%= r.city %> · <%= r.day %> · <%= p.distance(r.distance,user.units) %>
+          <% if(r.source_url){ %><%- include('source',{url:r.source_url}) %><% } %></small>
+          <% if(goal?.discover){ %>
+            <form method="post" action="/community"><%- include('socialFields') %><input type="hidden" name="other" value="<%= r.id %>">
+            <% if(r.state==='following'){ %><button name="action" value="unfollow">Unfollow</button>
+            <% }else if(r.state!=='removed'){ %><button name="action" value="follow">Follow milestones</button>
+            <% if(!r.state){ %><button class="quiet" name="action" value="dismiss">Dismiss</button><% } %><% } %>
+            <% if(r.incoming==='following'){ %><button class="quiet" name="action" value="remove">Remove follower</button>
+            <% }else if(r.incoming==='removed'){ %><button name="action" value="restore">Allow following again</button><% } %>
+            </form>
+          <% } %>
+        </details>
+        <% } %>
+      <% } %></section>
+    </aside>
+  </div>
+</div>
+<section id="sharing">
+  <div class="row"><h2>Sharing</h2><a href="/activities#strava"><%= sharing.connected?'Manage Strava':'Connect with Strava' %></a></div>
+  <p>Public Strava activities appear automatically in the tracker. Runs count toward the weekly rankings.<% if(config.channel && config.slack_enabled){ %> Stride also posts them to #<%= config.channel_name %> on Slack, including available route maps.<% } %></p>
+  <% if(config.channel && !config.slack_enabled){ %><p>Slack sync is off for everyone. Your sharing preferences will apply when it resumes.</p><% } %>
+  <% if(sharing.problem){ %><p role="alert"><%= sharing.problem %></p><% } %>
+  <h3>Manual and watch runs</h3>
+  <p>Choose which entries to share with all members in your <a href="/activities">run log</a>.</p>
+  <% if(saved){ %><p role="status">Manual and watch run settings saved.</p><% } %>
+  <% if(config.channel){ %>
+    <form method="post" action="/community/sharing"><%- include('csrf') %>
+      <label><input name="slack" type="checkbox" value="<%= config.channel %>" <%= sharing.slack_channel===config.channel?'checked':'' %>> Include my shared manual and watch runs in #<%= config.channel_name %> posts and rankings.</label>
+      <button>Save manual and watch settings</button>
+    </form>
+  <% } %>
+</section>
+<% if(goal){ %>
 <section><small><%= goal.name %> · <%= goal.day %></small>
-<h2>Visibility for this goal</h2>
+<h2>Race and milestones</h2>
 <form method="post" action="/community"><%- include('socialFields') %>
-<label><input name="discover" value="yes" type="checkbox" <%= goal.discover?'checked':'' %>> Show my display name, race, date, city and distance to potential race matches. They can follow me.</label>
-<label><input name="sharing" value="yes" type="checkbox" <%= goal.sharing?'checked':'' %>> Share my published milestones with followers while discoverable, including earlier posts.</label>
+<label><input name="discover" value="yes" type="checkbox" <%= goal.discover?'checked':'' %>> Show my race, date, city and distance to all runners and let us follow each other’s milestones.</label>
+<label><input name="sharing" value="yes" type="checkbox" <%= goal.sharing?'checked':'' %>> Share my published milestones with followers, including earlier posts.</label>
 <button name="action" value="visibility">Save visibility</button></form></section>
-<% if(goal.discover){ %>
-<section><h2>Running the same race?</h2>
-<p>Check the event before following. Similar names can refer to different races.</p>
-<% if(!people.length){ %><p>No matches yet.</p><% } %>
-<% for(const r of people){ if(r.state==='removed'&&!r.incoming)continue; %>
-<details <%= r.state==='dismissed'?'':'open' %>>
-<summary><%= r.display %> · <%= r.name %> · <%= r.city %> · <%= r.day %> · <%= p.distance(r.distance,user.units) %> <%= r.incoming==='following'?'· Follows you':'' %> <%= r.state==='dismissed'?'· Dismissed':'' %></summary>
-<% if(r.source_url){ %><small><%- include('source',{url:r.source_url}) %></small><% } %>
-<form method="post" action="/community"><%- include('socialFields') %><input type="hidden" name="other" value="<%= r.id %>">
-<% if(r.state==='following'){ %><button name="action" value="unfollow">Unfollow</button>
-<% }else if(r.state!=='removed'){ %><button name="action" value="follow">Confirm match and follow</button>
-<% if(!r.state){ %><button class="quiet" name="action" value="dismiss">Dismiss</button><% } %><% } %>
-<% if(r.incoming==='following'){ %><button class="quiet" name="action" value="remove">Remove follower</button>
-<% }else if(r.incoming==='removed'){ %><button name="action" value="restore">Allow following again</button><% } %></form></details>
-<% } %></section><% } %>
 <section><h2>My milestones</h2>
 <% if(goal.sharing){ %><p>Only your selected update, display name and post date appear in the feed.</p>
 <form method="post" action="/community"><%- include('socialFields') %>
 <label>Update<select name="milestone"><% for(const m of milestones){ %><option><%= m %></option><% } %></select></label>
 <button name="action" value="publish">Publish to followers</button></form>
-<% }else{ %><p>Enable discovery and sharing to publish a milestone.</p><% } %>
+<% }else{ %><p>Enable race visibility and milestone sharing to publish an update.</p><% } %>
 <% for(const m of mine){ %><form method="post" action="/community"><%- include('socialFields') %><input type="hidden" name="post" value="<%= m.id %>"><p><%= p.today(user.zone,m.created) %> · <%= m.milestone %> <%= m.archived?'· Archived (private)':'' %> <button class="quiet" name="action" value="delete">Delete</button></p></form><% } %>
-</section></main></body></html>
+</section>
+<% } %></main></body></html>

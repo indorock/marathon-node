@@ -5,8 +5,21 @@
 <% if(keep && template){ %><p>Your existing workouts and edits will be kept.</p><% } %>
 <% if(!template){ %><p>No training sessions will be scheduled. You can still log activities and monitor your goal.</p><% } %>
 <% if(late){ %><p>The full plan no longer fits. The first <%= late %> days will be omitted. Review the remaining load before you start.</p><% } %>
-<% if(template){ %><p>First seven days · <%= p.distance(firstWeek,f.units) %> of known training distance, compared with your usual <%= f.weekly %> <%= f.units %>. <%= firstWeek>f.weekly*p.unit(f.units)?'Review this higher load before starting.':'' %></p><% } %>
+<% if(template){ const usual = f.weekly == null ? null : Math.round(f.weekly * p.unit(f.units)); %>
+<h3>Weekly running distance</h3>
+<dl class="coach-stats">
+  <div><dt>Your recent average</dt><dd><%= usual == null ? 'Not entered' : p.distance(usual,f.units) %></dd></div>
+  <div><dt>First seven days</dt><dd><%= firstPartial && !firstWeek ? 'Unknown' : p.distance(firstWeek,f.units) + (firstPartial?' +':'') %></dd></div>
+  <div><dt><%= partial?'Highest known total':'Peak training week' %><%= peak.number?' · Week '+peak.number:'' %></dt>
+    <dd><%= partial && !peak.meters ? 'Unknown' : p.distance(peak.meters,f.units) + (partial?' +':'') %></dd>
+    <% if(peak.meters){ %><small><%= peak.start %> – <%= peak.end %></small><% } %></div>
+</dl>
+<small>The first seven days start with the remaining schedule. The peak uses plan weeks. Both exclude race day.<%= partial?' Some runs have no set distance, so the actual peak may be higher.':'' %></small>
+<% if(usual != null && firstWeek > usual){ %>
+<p class="coach-alert">The first seven days add <%= firstPartial?'at least ':'' %><strong><%= p.distance(firstWeek-usual,f.units) %></strong> to your usual week. Consider a plan with a gentler start or adjust the opening runs in your calendar.</p>
+<% } %>
+<% } %>
 <p><%= conflicts %> runs outside your available days. You can move them on the calendar.</p>
 <p>This becomes your active goal. Other goals and completed sessions stay saved. Changing date, distance or plan replaces upcoming sessions, including edits. Editing race details resets discovery and follows and makes earlier posts private.</p>
-<details open><summary>First seven days of the remaining plan</summary><% for(const w of plan.slice(0,7)){ %><p><%= w.day %> · <%= w.description %></p><% } %></details>
+<details open><summary>First seven days of the remaining plan</summary><% for(const w of opening){ %><p><%= w.day %> · <%= w.description %></p><% } %></details>
 <form method="post" action="/goals"><%- include('csrf') %><input type="hidden" name="preview" value="<%= nonce %>"><button>Activate goal</button> <a href="/settings<%= f.goal?'?edit='+f.goal:'?new=1' %>">Go back</a></form></section></main></body></html>

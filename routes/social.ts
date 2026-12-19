@@ -1,3 +1,5 @@
+import { trackerConfig } from '../lib/tracker/config';
+import { latest, leaders, pace, settings, summary, syncStatus } from '../lib/tracker/data';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Problem } from '../lib/auth';
@@ -7,11 +9,54 @@ import { rows, transaction } from '../db/pg';
 const social = Router();
 social.get('/community', async (req, res) => {
   const goal = await active(req.session.uid!);
-  if (!goal) return res.redirect('/settings');
-  const mine = await rows('SELECT id,milestone,created,archived FROM posts WHERE goal=$1 ORDER BY id DESC', [
-    goal.id,
+  const mine = goal
+    ? await rows('SELECT id,milestone,created,archived FROM posts WHERE goal=$1 ORDER BY id DESC', [goal.id])
+    : [];
+  const page = z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);
+  const config = await settings();
+  const [sharing] = await rows(
+    `SELECT a.slack_channel,c.athlete AS connected,c.problem FROM athletes a
+     LEFT JOIN connections c ON c.athlete=a.id WHERE a.id=$1`,
+    [req.session.uid],
+  );
+  const [people, activities, totals, board] = await Promise.all([
+    runners(goal),
+    latest(21, (page - 1) * 20),
+    summary(),
+    leaders(),
   ]);
-  res.render('community', { goal, people: await runners(goal), milestones, mine });
+  res.render('community', {
+    goal,
+    people,
+    milestones,
+    mine,
+    page,
+    entries: activities.slice(0, 20),
+    more: activities.length > 20,
+    totals,
+    board,
+    config,
+    status: syncStatus(config),
+    pace,
+    sharing,
+    saved: req.query.saved === '1',
+  });
+});
+social.post('/community/hide', async (req, res) => {
+  const hidden = await rows('UPDATE activities SET shared=false WHERE athlete=$1 AND id=$2 RETURNING id', [
+    req.session.uid,
+    id.parse(req.body.activity),
+  ]);
+  if (!hidden.length) throw new Problem('Activity unavailable.', 404);
+  res.redirect(303, '/community#recent');
+});
+social.post('/community/sharing', async (req, res) => {
+  // This setting only applies to manual and watch entries.
+  const channel = z.string().max(80).optional().parse(req.body.slack);
+  if (channel !== undefined && channel !== trackerConfig().channel)
+    throw new Problem('Slack channel changed. Reload and retry.', 409);
+  await rows('UPDATE athletes SET slack_channel=$2 WHERE id=$1', [req.session.uid, channel ?? null]);
+  res.redirect(303, '/community?saved=1#sharing');
 });
 social.post('/community', async (req, res) => {
   const uid = req.session.uid!,
@@ -48,8 +93,9 @@ social.post('/community', async (req, res) => {
       ]);
       return;
     }
+    if (!g.discover) throw new Problem('Enable goal visibility first.', 403);
     const other = (await runners(g, db)).find((r) => r.id === id.parse(req.body.other));
-    if (!other) throw new Problem('Runner unavailable', 404);
+    if (!other || other.id === gid) throw new Problem('Runner unavailable', 404);
     if (action === 'remove') {
       await db.query(
         "UPDATE connections_social SET state='removed' WHERE viewer=$1 AND author=$2 AND state='following'",

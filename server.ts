@@ -10,9 +10,12 @@ import { ZodError } from 'zod';
 import { pool } from './db/pg';
 import { authentication, google, token, Problem } from './lib/auth';
 import index from './routes/index';
+import { trackerConfig } from './lib/tracker/config';
+import { hooks } from './routes/tracker';
 import admin from './routes/admin';
 
 export function createApp(identity = google) {
+  trackerConfig();
   const app = express();
   const assets = createHash('sha256');
   for (const file of ['css/global.css', 'css/print.css', 'js/global.js']) {
@@ -33,7 +36,9 @@ export function createApp(identity = google) {
     helmet.contentSecurityPolicy({ directives: { ...directives, 'form-action': ["'self'", provider] } });
   app.get('/login', oauthPage('https://accounts.google.com'));
   app.get('/activities', oauthPage('https://www.strava.com'));
+  app.get('/coach/notifications', oauthPage('https://slack.com'));
   app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url))));
+  app.use(hooks);
   // A full plan includes every day of training and the workout explanations.
   app.post('/admin/plans/:name', express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));

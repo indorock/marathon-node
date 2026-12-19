@@ -1,5 +1,8 @@
+import { latestReview } from '../lib/dailyCoach';
+import channels from './coachChannels';
 import * as dashboard from '../lib/dashboard';
 import social from './social';
+import { latest } from '../lib/tracker/data';
 import { feed } from '../lib/social';
 import coach from './coach';
 import { checks, summary } from '../lib/coach';
@@ -15,7 +18,7 @@ router.use((_req, res, next) => {
   Object.assign(res.locals, { p: plan, now: plan.today(res.locals.user.zone) });
   next();
 });
-router.use(settings, activities, coach, social);
+router.use(settings, activities, channels, coach, social);
 router.get(['/', '/calendar', '/goals/:id'], async (req, res) => {
   const uid = req.session.uid!,
     now = res.locals.now;
@@ -52,10 +55,12 @@ router.get(['/', '/calendar', '/goals/:id'], async (req, res) => {
     dashboard,
     berlin: dashboard.isBerlinMarathon(goal),
     countdown: dashboard.remaining(days),
+    recent: calendar ? [] : await latest(3),
     social: calendar
       ? null
       : await feed(goal, req.query.before ? plan.id.parse(req.query.before) : 2147483647),
     ...progress,
+    review: calendar ? null : await latestReview(uid,goal.id,now),
     advice: summary(goal, progress, await checks(uid), now, res.locals.user),
   });
 });

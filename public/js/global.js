@@ -25,6 +25,14 @@ if (form) {
     results = document.querySelector('#results');
   if (fields.zone.hasAttribute('data-local'))
     fields.zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const weeklyUnit = document.querySelector('#weekly-unit');
+  const metres = () => fields.units.value === 'mi' ? 1609.344 : 1000;
+  let baseline = fields.weekly.valueAsNumber * metres();
+  fields.weekly.oninput = () => { baseline = fields.weekly.valueAsNumber * metres(); };
+  fields.units.onchange = () => {
+    weeklyUnit.textContent = fields.units.value;
+    if (Number.isFinite(baseline)) fields.weekly.value = String(+(baseline / metres()).toFixed(1));
+  };
   const plan = fields.template;
   const fit = document.querySelector('#fit');
   const useDistance = document.querySelector('#use-plan-distance');
@@ -324,4 +332,41 @@ if (menu) {
       menu.querySelector('summary').focus();
     }
   });
+}
+
+document.querySelector('#copy-invite')?.addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const url = document.querySelector('#invite-link').href;
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = 'Link copied';
+  } catch {
+    button.textContent = url;
+  }
+});
+
+// Refresh the read-only tracker panels without disturbing sharing forms or the directory.
+if (document.querySelector('.tracker-dashboard')) {
+  let refreshing = false;
+  async function refreshTracker() {
+    if (refreshing || document.hidden) return;
+    refreshing = true;
+    try {
+      const response = await fetch(location.href);
+      if (!response.ok || response.redirected) return;
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      for (const selector of ['.tracker-stats', '#recent', '#ranking']) {
+        const panel = document.querySelector(selector);
+        const update = page.querySelector(selector);
+        if (panel && update && !panel.contains(document.activeElement) && !panel.isEqualNode(update))
+          panel.replaceWith(update);
+      }
+    } catch {
+      // Keep the last snapshot while offline.
+    } finally {
+      refreshing = false;
+    }
+  }
+  setInterval(refreshTracker, 15000);
+  document.addEventListener('visibilitychange', refreshTracker);
 }

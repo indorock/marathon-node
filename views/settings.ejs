@@ -38,8 +38,10 @@
 <label>Time zone<input name="zone" required list="zones" value="<%= user.zone %>" <%= goals.length?'':'data-local' %>></label>
 <datalist id="zones"><% for(const zone of Intl.supportedValuesOf('timeZone')){ %><option value="<%= zone %>"><% } %></datalist>
 <label>Preferred units<select name="units"><option>km</option><option <%= user.units==='mi'?'selected':'' %>>mi</option></select></label>
-<label>Weekly volume in selected units<input type="number" name="weekly" required min="0" step=".1" value="<%= +(user.weekly_m/p.unit(user.units)).toFixed(1) %>"></label></div>
+<label>How far do you run each week? (<span id="weekly-unit"><%= user.units %></span>)
+<input type="number" name="weekly" aria-describedby="weekly-help" min="0" max="1000" step=".1" placeholder="Optional" value="<%= user.weekly_m == null ? '' : +(user.weekly_m/p.unit(user.units)).toFixed(1) %>"></label></div>
+<p id="weekly-help">Enter your average over the last four weeks. For a training plan, the preview flags a higher starting distance and shows the busiest week ahead. Your plan sets the distances, so this number won’t change or cap your workouts.</p>
 <fieldset><legend>Available days</legend><div class="row"><% for(const i of [1,2,3,4,5,6,0]){ %><label><input type="checkbox" name="available" value="<%= i %>" <%= user.available.includes(i)?'checked':'' %>> <%= ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i] %></label><% } %></div></fieldset></section>
-<button>Preview schedule</button></form><section><details><summary>Account details</summary>
+<button>Preview schedule</button></form><section><p><a href="/coach/notifications">Coach notification settings</a></p><details><summary>Account details</summary>
 <p>Google account ID · <code><%= accountId %></code></p>
 <small>This is the identifier for configuring administrator access on the server.</small></details></section></main></body></html>

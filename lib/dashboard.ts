@@ -1,4 +1,4 @@
-import { add, diff, type Goal, type Workout } from './plan';
+import { add, diff, type Goal, type Session } from './plan';
 
 // Link both editions selected through search and manually entered Berlin races.
 // Keep the wordmark off half marathons, relays and unrelated Berlin events.
@@ -49,10 +49,10 @@ export function workoutIcon(kind: string) {
 
 // A training week ends on the race weekday, including non-Sunday events.
 // The progress report still compares Monday–Sunday calendar weeks.
-export function trainingWeeks(
+export function trainingWeeks<T extends Session>(
   race: string,
   now: string,
-  workouts: Workout[],
+  workouts: T[],
   length: number,
   requested: unknown,
 ) {

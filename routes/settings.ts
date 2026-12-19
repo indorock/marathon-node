@@ -1,3 +1,4 @@
+import { trainingWeeks } from '../lib/dashboard';
 import { Router } from 'express';
 import { z } from 'zod';
 import { rows, transaction } from '../db/pg';
@@ -41,7 +42,10 @@ const form = z.object({
       return false;
     }
   }),
-  weekly: z.coerce.number().min(0).max(1000),
+  weekly: z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    z.coerce.number().min(0).max(1000).nullable(),
+  ),
   available: z.preprocess(
     (x) => (Array.isArray(x) ? x : [x]),
     z.array(z.coerce.number().int().min(0).max(6)).min(1).max(7),
@@ -139,11 +143,27 @@ router.post('/preview', async (req, res) => {
     (w) => !['race', 'rest'].includes(w.kind) && !f.available.includes(dow(w.day)),
   ).length;
   const late = template && !keep ? Math.max(0, template.weeks.length * 7 - diff(f.day, start) - 1) : 0;
-  const firstWeek = plan
-    .slice(0, 7)
-    .filter((w) => w.kind !== 'race')
-    .reduce((n, w) => n + (w.meters ?? 0), 0);
-  res.render('preview', { f, plan, late, conflicts, template, keep, original, nonce, firstWeek });
+  const training = plan.filter((w) => w.kind !== 'race' && !('status' in w && w.status === 'skipped'));
+  const { weeks } = trainingWeeks(f.day, start, training, template?.weeks.length ?? 0, undefined);
+  const peak = weeks.reduce((a, b) => (a.meters >= b.meters ? a : b));
+  const opening = plan.filter((w) => diff(w.day, plan[0].day) < 7);
+  const first = training.filter((w) => diff(w.day, plan[0].day) < 7);
+  const firstWeek = first.reduce((sum, w) => sum + (w.meters ?? 0), 0);
+  res.render('preview', {
+    f,
+    plan,
+    late,
+    conflicts,
+    template,
+    keep,
+    original,
+    nonce,
+    firstWeek,
+    opening,
+    peak,
+    partial: weeks.some((w) => w.partial),
+    firstPartial: first.some((w) => w.meters == null),
+  });
 });
 router.post('/goals', async (req, res) => {
   const f = req.session.draft,
@@ -157,7 +177,7 @@ router.post('/goals', async (req, res) => {
       f.display,
       f.zone,
       f.units,
-      Math.round(f.weekly * unit(f.units)),
+      f.weekly == null ? null : Math.round(f.weekly * unit(f.units)),
       f.available,
     ]);
     const [old] = f.goal ? await rows<Goal>(goalQuery + ' AND g.id=$2 FOR UPDATE', [uid, f.goal], db) : [];

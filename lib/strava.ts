@@ -1,7 +1,10 @@
-import { createCipheriv, createDecipheriv, randomBytes, createHmac } from 'node:crypto';
+import { encrypt, decrypt } from './credentials';
+import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { rows, transaction, type DB } from '../db/pg';
 import { Problem, origin, token } from './auth';
+import { trackerConfig } from './tracker/config';
+import { rateLimitReset } from './tracker/quota';
 import { add, today } from './plan';
 import { Router } from 'express';
 
@@ -19,9 +22,15 @@ type Tokens = z.infer<typeof tokens>;
 const run = z.object({
   id: z.number().int().positive(),
   distance: z.number().nonnegative(),
-  moving_time: z.number().int(),
+  moving_time: z.number().int().nonnegative(),
   start_date: z.iso.datetime(),
   sport_type: z.string(),
+  name: z.string().nullish(),
+  elapsed_time: z.number().int().nonnegative().nullish(),
+  total_elevation_gain: z.number().nullish(),
+  visibility: z.string().nullish(),
+  private: z.boolean().nullish(),
+  map: z.object({ summary_polyline: z.string().nullish() }).nullish(),
   device_name: z.string().nullish(),
   workout_type: z.number().nullish(),
 });
@@ -32,34 +41,26 @@ function config() {
     throw new Problem('Strava is not configured. You can log runs manually.', 503);
   return { client_id, client_secret, key };
 }
-function seal(uid: number, value: Tokens) {
-  const iv = randomBytes(12),
-    cipher = createCipheriv('aes-256-gcm', config().key, iv);
-  cipher.setAAD(Buffer.from(String(uid)));
-  return Buffer.concat([
-    iv,
-    cipher.update(JSON.stringify(value)),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]).toString('base64');
+export function stravaAccount(id: string | number) {
+  return createHmac('sha256', config().key).update(String(id)).digest('hex');
+}
+export function seal(uid: number, value: Tokens) {
+  return encrypt(config().key, uid, JSON.stringify(value));
 }
 function open(uid: number, encrypted: string) {
-  const buf = Buffer.from(encrypted, 'base64'),
-    cipher = createDecipheriv('aes-256-gcm', config().key, buf.subarray(0, 12));
-  cipher.setAAD(Buffer.from(String(uid)));
-  cipher.setAuthTag(buf.subarray(-16));
-  return tokens.parse(
-    JSON.parse(Buffer.concat([cipher.update(buf.subarray(12, -16)), cipher.final()]).toString()),
-  );
+  return tokens.parse(JSON.parse(decrypt(config().key, uid, encrypted)));
 }
 class ProviderError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    public headers: Headers,
+  ) {
     super();
   }
 }
 async function api(path: string, options: RequestInit) {
   const r = await fetch(base + path, { ...options, signal: AbortSignal.timeout(10000) });
-  if (!r.ok) throw new ProviderError(r.status);
+  if (!r.ok) throw new ProviderError(r.status, r.headers);
   return r.json();
 }
 function exchange(grant: Record<string, string>) {
@@ -77,8 +78,7 @@ async function refresh(db: DB, uid: number, encrypted: string) {
   }
   return t.access_token;
 }
-async function recent(access: string, zone: string) {
-  const firstDay = add(today(zone), 1 - logDays);
+async function recent(access: string, zone: string, firstDay: string, includeOther: boolean) {
   // Fetch a buffer for time zones east of UTC, then trim by athlete-local date.
   const after = String(Date.parse(firstDay) / 1000 - 86400);
   const all: (z.infer<typeof run> & { day: string })[] = [];
@@ -93,25 +93,31 @@ async function recent(access: string, zone: string) {
       );
     if (!batch.length) return all;
     for (const activity of batch) {
-      if (!['Run', 'TrailRun', 'VirtualRun'].includes(activity.sport_type)) continue;
+      const isRun = ['Run', 'TrailRun', 'VirtualRun'].includes(activity.sport_type);
+      if (!isRun && (!includeOther || activity.visibility !== 'everyone')) continue;
       const day = today(zone, new Date(activity.start_date));
-      if (day >= firstDay) all.push({ ...activity, day });
+      if (day >= firstDay && !activity.private && activity.visibility !== 'only_me')
+        all.push({ ...activity, day });
     }
   }
   throw new Problem('Too many pages');
 }
-export async function sync(uid: number, manual = false) {
+export async function sync(uid: number, manual = false, trackerDays?: number) {
+  const { runs_only } = trackerConfig();
   return transaction(async (db) => {
     const [c] = await rows(
-      `SELECT c.*,zone FROM connections c JOIN athletes a ON a.id=c.athlete WHERE athlete=$1 AND (retry_at<=now() OR ($2 AND problem IS NULL)) FOR UPDATE OF c SKIP LOCKED`,
-      [uid, manual],
+      `SELECT c.*,a.zone,(SELECT max(cooldown) FROM tracker_sync_log) AS cooldown
+       FROM connections c JOIN athletes a ON a.id=c.athlete WHERE athlete=$1 AND (retry_at<=now() OR ($2 AND c.problem IS NULL)) FOR UPDATE OF c SKIP LOCKED`,
+      [uid, manual || !!trackerDays],
       db,
     );
     if (!c) return;
+    if (c.cooldown && c.cooldown > new Date()) return 'limited';
+    const firstDay = add(today(c.zone), 1 - (trackerDays ?? logDays));
     let runs;
     try {
       const access = await refresh(db, uid, c.credentials);
-      runs = await recent(access, c.zone);
+      runs = await recent(access, c.zone, firstDay, !runs_only);
     } catch (e) {
       const status = e instanceof ProviderError ? e.status : 0;
       if ([400, 401, 403].includes(status)) {
@@ -119,26 +125,34 @@ export async function sync(uid: number, manual = false) {
         return 'revoked';
       }
       const limited = status === 429;
+      if (limited && e instanceof ProviderError)
+        await db.query(`INSERT INTO tracker_sync_log(kind,cooldown) VALUES('quota',$1)`, [
+          rateLimitReset(e.headers),
+        ]);
       await db.query(
         `UPDATE connections SET problem=$2,retry_at=now()+interval '15 minutes' WHERE athlete=$1`,
         [
           uid,
           limited
-            ? 'Strava rate limit reached. Automatic retry in 15 minutes.'
+            ? 'Strava rate limit reached. Automatic retry after cooldown.'
             : 'Sync failed. Retrying in 15 minutes. Check your connection if this continues.',
         ],
       );
-      return 'failed';
+      return limited ? 'limited' : 'failed';
     }
     await db.query(
-      'DELETE FROM strava_cache WHERE athlete=$1 AND (expires<=now() OR NOT (external_id=ANY($2::text[])))',
-      [uid, runs.map((r) => String(r.id))],
+      'DELETE FROM strava_cache WHERE athlete=$1 AND (expires<=now() OR (($3::date IS NULL OR day >= $3) AND NOT (external_id=ANY($2::text[]))))',
+      [uid, runs.map((r) => String(r.id)), trackerDays ? firstDay : null],
     );
-    for (const r of runs)
+    for (const r of runs) {
+      const visible = r.visibility === 'everyone' && r.private !== true;
       await db.query(
-        `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport,device,kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport,device,kind,title,started_at,elapsed,elevation,public_activity,route,distance_meters,elevation_gain_meters) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
  ON CONFLICT(athlete,external_id) DO UPDATE SET
- (day,meters,seconds,sport,device,expires,kind)=(excluded.day,excluded.meters,excluded.seconds,excluded.sport,excluded.device,excluded.expires,excluded.kind)`,
+ (day,meters,seconds,sport,device,expires,kind,title,started_at,elapsed,elevation,public_activity,route,distance_meters,elevation_gain_meters)=
+ (excluded.day,excluded.meters,excluded.seconds,excluded.sport,excluded.device,excluded.expires,excluded.kind,
+ excluded.title,excluded.started_at,excluded.elapsed,excluded.elevation,excluded.public_activity,excluded.route,
+ excluded.distance_meters,excluded.elevation_gain_meters)`,
         [
           uid,
           r.id,
@@ -148,10 +162,24 @@ export async function sync(uid: number, manual = false) {
           r.sport_type,
           r.device_name,
           r.workout_type === 1 ? 'race' : r.workout_type === 2 ? 'long' : 'run',
+          visible ? r.name?.trim().slice(0, 160) || null : null,
+          r.start_date,
+          r.elapsed_time,
+          r.total_elevation_gain == null ? null : Math.round(r.total_elevation_gain),
+          visible,
+          visible && (r.map?.summary_polyline?.length ?? 0) <= 30000 ? r.map?.summary_polyline || null : null,
+          visible ? r.distance : null,
+          visible ? r.total_elevation_gain : null,
         ],
       );
+    }
+    if (trackerDays) {
+      // A partial sync never resets a private-log error or its full refresh timer.
+      if (!manual) await db.query('UPDATE connections SET last_check=now() WHERE athlete=$1', [uid]);
+      return 'synced';
+    }
     await db.query(
-      "UPDATE connections SET synced=now(),problem=null,retry_at=now()+interval '6 hours' WHERE athlete=$1",
+      "UPDATE connections SET synced=now(),last_check=now(),problem=null,retry_at=now()+interval '6 hours' WHERE athlete=$1",
       [uid],
     );
     return 'synced';
@@ -165,7 +193,7 @@ export async function runWorker() {
     'SELECT athlete FROM connections WHERE retry_at<=now() ORDER BY retry_at LIMIT 50',
   )) {
     try {
-      await sync(c.athlete);
+      if ((await sync(c.athlete)) === 'limited') break;
     } catch {
       console.error('Sync deferred');
     }
@@ -211,12 +239,36 @@ strava.get('/strava/callback', async (req, res) => {
     throw new Problem('Strava authorization failed. Try connecting again.');
   });
   const data = tokens.extend({ athlete: z.object({ id: z.number().int() }) }).parse(grant);
-  const account = createHmac('sha256', config().key).update(String(data.athlete.id)).digest('hex');
-  const inserted = await rows(
-    'INSERT INTO connections(athlete,account,credentials,comparison) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING athlete',
-    [uid, account, seal(uid, tokens.parse(data)), s.comparison && comparisonAllowed()],
-  );
-  if (!inserted.length) throw new Problem('Account already connected. Disconnect before switching.', 409);
+  const account = stravaAccount(data.athlete.id);
+  const credentials = seal(uid, tokens.parse(data));
+  const comparison = s.comparison && comparisonAllowed();
+  await transaction(async (db) => {
+    // Only the Strava identity returned by OAuth can claim a tracker profile.
+    // Display names are neither unique nor proof of ownership.
+    await db.query('SELECT id FROM athletes WHERE id=$1 FOR UPDATE', [uid]);
+    const [imported] = await rows(
+      `SELECT c.athlete FROM connections c JOIN athletes a ON a.id=c.athlete
+       WHERE c.account=$1 AND c.imported_at IS NOT NULL AND a.google_sub IS NULL
+       FOR UPDATE OF c,a`,
+      [account],
+      db,
+    );
+    if (imported && !(await rows('SELECT 1 FROM connections WHERE athlete=$1', [uid], db)).length) {
+      await db.query(
+        `UPDATE connections SET athlete=$1,credentials=$2,comparison=$3,problem=NULL,retry_at=now()
+         WHERE athlete=$4`,
+        [uid, credentials, comparison, imported.athlete],
+      );
+      await db.query('UPDATE tracker_deliveries SET athlete=$1 WHERE athlete=$2', [uid, imported.athlete]);
+      await db.query('DELETE FROM athletes WHERE id=$1 AND google_sub IS NULL', [imported.athlete]);
+      return;
+    }
+    const inserted = await db.query(
+      'INSERT INTO connections(athlete,account,credentials,comparison) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+      [uid, account, credentials, comparison],
+    );
+    if (!inserted.rowCount) throw new Problem('Account already connected. Disconnect before switching.', 409);
+  });
   const result = await sync(uid);
   res.redirect(303, result === 'revoked' ? '/activities?removed=1' : '/activities#recent-runs');
 });

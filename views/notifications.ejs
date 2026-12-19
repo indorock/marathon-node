@@ -1,0 +1,47 @@
+<%- include('head') %>
+<a href="/coach">← Coach</a>
+<h1>Coach notifications</h1>
+<p>Coach reviews your active goal each morning after 07:00 (<%= user.zone %>). Reviews appear in Stride. Choose where else to receive a private alert and a link to the review.</p>
+<% if(saved){ %><p role="status" class="coach-update">Notification settings saved.</p><% } %>
+<div class="grid">
+<% for(const channel of ['email','slack']){
+  const connected = channels.find(c=>c.channel===channel);
+  const ready = channel==='email'?emailReady:slackReady;
+%>
+<section>
+  <h2><%= channel==='email'?'Email':'Slack' %></h2>
+  <% if(channel==='slack' && !slackEnabled){ %><p role="status">An administrator has paused Slack delivery. Your preferences will apply when it resumes.</p><% } %>
+  <% if(!ready){ %><p>Delivery is unavailable until your administrator configures this service.</p><% } %>
+  <% if(connected){ %>
+    <p>Connected · <%= connected.workspace ? connected.workspace+' · ' : '' %><%= connected.destination %></p>
+    <% if(connected.last==='failed'){ %><p class="coach-alert">Last delivery could not be confirmed. Check your connection.</p><% } %>
+    <form method="post" action="/coach/notifications"><%- include('csrf') %>
+      <input type="hidden" name="id" value="<%= connected.id %>">
+      <fieldset><legend>Send me</legend>
+        <label><input type="checkbox" name="progress" <%= connected.progress?'checked':'' %>> Daily progress updates</label>
+        <label><input type="checkbox" name="recovery" <%= connected.recovery?'checked':'' %>> Recovery alerts</label>
+      </fieldset>
+      <div class="row"><button>Save preferences</button><button class="quiet" name="disconnect" value="yes">Disconnect</button></div>
+    </form>
+  <% }else if(ready && channel==='email'){ %>
+    <% if(pending){ %>
+      <p>Check <%= pending.email %> for a six-digit code. It expires in 10 minutes.</p>
+      <form method="post" action="/coach/email/verify"><%- include('csrf') %>
+        <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
+        <button>Verify email</button>
+      </form>
+    <% } %>
+    <form method="post" action="/coach/email"><%- include('csrf') %>
+      <label>Email address<input name="email" type="email" required autocomplete="email" maxlength="254" value="<%= pending?.email %>"></label>
+      <button class="quiet">Send verification code</button>
+    </form>
+  <% }else if(ready){ %>
+    <p>Connect your Slack account for direct messages. Coach keeps these separate from the community channel.</p>
+    <form method="post" action="/coach/slack"><%- include('csrf') %><button>Connect Slack</button></form>
+  <% } %>
+</section>
+<% } %>
+</div>
+<p>Recovery alerts flag high training distance or a concerning check-in. They can’t predict injury. If both updates are selected, a recovery alert takes priority. Each channel gets at most one update a day.</p>
+<small>Delivery starts after you save your preferences. Uncheck both options to pause. <a href="/privacy">Privacy and support</a></small>
+</main></body></html>

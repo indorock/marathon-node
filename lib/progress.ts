@@ -7,6 +7,9 @@ export interface Run {
   seconds: number;
   kind: string;
   effort: number | null;
+  title?: string | null;
+  elevation?: number | null;
+  shared?: boolean;
 }
 export interface Activity extends Run {
   id: number;
@@ -42,7 +45,13 @@ export function match(run: Run, plan: Workout[], log: Activity[]) {
   const duplicate = !!possibleDuplicate(run, log);
   return { workout: duplicate ? null : matchingWorkout(run, plan, log), duplicate };
 }
-export function progress(plan: Workout[], log: Activity[], now: string, gap: boolean, goal: Goal) {
+export function progress(
+  plan: Workout[],
+  log: Activity[],
+  now: string,
+  gap: boolean,
+  goal: Pick<Goal, 'started' | 'day'>,
+) {
   const runs = log.filter((a) => !a.excluded);
   return Array.from({ length: 4 }, (_, i) => {
     const start = add(monday(now), -7 * i),
@@ -76,8 +85,8 @@ export function progress(plan: Workout[], log: Activity[], now: string, gap: boo
     };
   });
 }
-export async function overview(uid: number, now: string, goal: Goal, db?: DB) {
-  const plan = await schedule(uid, goal.id, db);
+export async function overview(uid: number, now: string, goal: Goal | undefined, db?: DB) {
+  const plan = goal ? await schedule(uid, goal.id, db) : [];
   const firstDay = add(now, 1 - logDays);
   const recorded = await rows<Activity>(
     'SELECT * FROM activities WHERE athlete=$1 AND day BETWEEN $2 AND $3 ORDER BY day DESC,id DESC',
@@ -95,7 +104,7 @@ export async function overview(uid: number, now: string, goal: Goal, db?: DB) {
   if (connection) {
     const cached = await rows<Activity>(
       `SELECT -cache_id AS id,day,meters,seconds,kind,NULL AS effort,excluded,workout,reviewed,external_id AS source_id,sport,device
- FROM strava_cache WHERE athlete=$1 AND expires>now() AND day BETWEEN $2 AND $3 ORDER BY cache_id`,
+ FROM strava_cache WHERE sport IN ('Run','TrailRun','VirtualRun') AND athlete=$1 AND expires>now() AND day BETWEEN $2 AND $3 ORDER BY cache_id`,
       [uid, firstDay, now],
       db,
     );
@@ -125,7 +134,7 @@ export async function overview(uid: number, now: string, goal: Goal, db?: DB) {
     connection,
     compare,
     gap,
-    stats: progress(plan, trainingLog, now, gap, goal),
+    stats: progress(plan, trainingLog, now, gap, goal ?? { started: firstDay, day: now }),
   };
 }
 export async function record(db: DB, uid: number, run: Run, source: string | null) {
@@ -138,8 +147,21 @@ export async function record(db: DB, uid: number, run: Run, source: string | nul
   );
   const { duplicate, workout } = match(run, plan, existing);
   await db.query(
-    `INSERT INTO activities(athlete,day,kind,meters,seconds,effort,workout,source_id,excluded)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(athlete,source_id) DO NOTHING`,
-    [uid, run.day, run.kind, run.meters, run.seconds, run.effort, workout, source, duplicate],
+    `INSERT INTO activities(athlete,day,kind,meters,seconds,effort,workout,source_id,excluded,title,elevation,shared)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(athlete,source_id) DO NOTHING`,
+    [
+      uid,
+      run.day,
+      run.kind,
+      run.meters,
+      run.seconds,
+      run.effort,
+      workout,
+      source,
+      duplicate,
+      run.title,
+      run.elevation,
+      run.shared ?? false,
+    ],
   );
 }

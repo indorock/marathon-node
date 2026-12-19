@@ -66,15 +66,15 @@
   <% } %>
 </section>
 <% if(stats.some(s=>s.due.length || s.actual.length)){ %><%- include('progress',{inLog:true}) %><% } %>
-<section id="log-run"><h2>Log a run</h2><form method="post" action="/activities"><%- include('csrf') %><%- include('run',{run:{day:now,create:true}}) %></form>
+<section id="log-run"><h2>Log a run</h2><p><small>Shared runs appear in the <a href="/community">run tracker</a> for every member. <a href="/community#sharing">Manual and watch settings</a></small></p><form method="post" action="/activities"><%- include('csrf') %><%- include('run',{run:{day:now,create:true}}) %></form>
 <details><summary>Import watch CSV</summary><p>Choose your own running data from your watch or training diary. Use the header below, dates like 2027-01-31 and unique IDs. Up to 200 rows.</p>
 <form action="/activities" method="post"><%- include('csrf') %><label>Choose file<input type="file" accept=".csv" id="csv"></label>
-<label>CSV data<textarea name="csv" rows="4" required>id,day,meters,seconds,kind,effort</textarea></label><button>Import runs</button></form></details></section>
+<label>CSV data<textarea name="csv" rows="4" required>id,day,meters,seconds,kind,effort</textarea></label><label><input type="checkbox" name="shared" value="yes"> Share these runs with all runners</label><button>Import runs</button></form></details></section>
 <section id="strava"><h2>Strava</h2>
-<p>Connect to import the last <%= logDays %> days of runs, trail runs and virtual runs into your log. Only you can see them. Strava activities set to “Only You” are unavailable with this connection.</p>
-<p>Runs refresh every six hours. Edit the original in Strava and refresh here to see changes. Disconnecting deletes imported runs and credentials. Your manual entries and confirmed workouts stay.</p>
+<p>Connect to import the last <%= logDays %> days of runs, trail runs and virtual runs into your log. Public activities appear automatically in the <a href="/community">run tracker</a> and, when Slack sync is on, in the community’s configured Slack channel. Strava activities set to “Only You” are unavailable with this connection.</p>
+<p>Your full log refreshes every six hours. Edit the original in Strava and refresh here to see changes. Disconnecting deletes imported runs and credentials. Your manual entries and confirmed workouts stay.</p>
 <% if(allowed){ %>
-  <p>Plan comparison counts weekly mileage, matches workouts and informs coaching. You can choose an approved AI provider on the Coach page when available. Saved advice and plan changes remain after disconnecting.</p>
+  <p>Plan comparison counts weekly mileage, matches workouts and informs coaching. You can opt into AI reviews on the Coach page when available. Saved advice and plan changes remain after disconnecting.</p>
 <% } %>
 <% if(!connection){ %>
   <form method="post" action="/strava/connect"><%- include('csrf') %>
