@@ -322,6 +322,9 @@ try {
             await page.emulateMedia({ reducedMotion: 'no-preference' });
             assert.equal(aiCalls.length, 2);
             assert.equal(aiCalls[1].question, 'How does my Strava mileage compare?');
+            const conversations = page.locator('#coach-conversations > summary');
+            assert.equal(await page.locator('.coach-history').first().isVisible(), false);
+            await conversations.click();
             for (const viewport of [1280, 390]) {
               await page.setViewportSize({ width: viewport, height: 900 });
               const fontSize = (selector: string) =>
@@ -339,6 +342,8 @@ try {
                 await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + viewport + 'reply.png' });
               }
             }
+            await conversations.click();
+            assert.equal(await page.locator('.coach-history').first().isVisible(), false);
             assert.equal(aiCalls[1].history.length, 1);
             await page.getByText('AI replies · On').click();
             await click('Turn off AI replies');
@@ -355,6 +360,43 @@ try {
         assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
         const review = page.getByRole('article', { name: 'Daily review' });
         await review.getByText(/steady rhythm/).waitFor();
+        const checkIn = page.locator('#check-in');
+        const past = page.locator('#past-check-ins > summary');
+        assert.equal(await past.count(), 0);
+        assert.ok(await checkIn.isVisible());
+        assert.ok(await page.locator('#progress p').first().isVisible());
+        await page.getByRole('link', { name: 'Check in', exact: true }).click();
+        await checkIn.getByLabel('Fatigue').fill('3');
+        await click('Send check-in');
+        await page.waitForURL('**/coach#coach-reply');
+        await page
+          .locator('#coach-reply')
+          .getByText(/Check-in/)
+          .waitFor();
+        const report = page.locator('#past-check-ins details > summary');
+        assert.equal(await past.innerText(), 'Past check-ins (1)');
+        assert.equal(await report.isVisible(), false);
+        await past.click();
+        assert.match(await report.innerText(), /Fatigue 3\/10/);
+        await report.click();
+        const correction = page.getByRole('button', { name: 'Correct report' });
+        assert.ok(await correction.isVisible());
+        await past.press('Enter');
+        assert.equal(await report.isVisible(), false);
+        assert.equal(await correction.isVisible(), false);
+        assert.ok(await checkIn.isVisible());
+        await past.click();
+        await page.locator('#past-check-ins').getByLabel('Fatigue').fill('2');
+        await correction.click();
+        await page
+          .locator('#coach-reply')
+          .getByText(/Corrected check-in/)
+          .waitFor();
+        assert.equal(await past.innerText(), 'Past check-ins (1)');
+        await past.click();
+        assert.match(await report.innerText(), /Fatigue 2\/10/);
+        await past.click();
+        assert.equal(await report.isVisible(), false);
         assert.ok(
           await review
             .locator('p')
@@ -377,6 +419,7 @@ try {
       if (process.env.PREVIEW_DIR)
         await page.screenshot({
           path: process.env.PREVIEW_DIR + '/' + width + (path.slice(1) || 'home') + '.png',
+          fullPage: path === '/coach',
         });
     }
     const notifications = await page.goto('/coach/notifications');
@@ -666,7 +709,7 @@ try {
   await a.getByText('Completed a training week', { exact: false }).waitFor();
   await a.goto('/coach');
   await a.getByLabel('Ask about progress', { exact: false }).fill('Can I have an easier session?');
-  await a.getByText('Ask coach').click();
+  await a.getByRole('button', { name: 'Ask coach' }).click();
   await a.getByText('Accept change').click();
   await a.getByText('Proposed change').waitFor({ state: 'hidden' });
   await a.goto('/calendar');

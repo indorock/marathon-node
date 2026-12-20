@@ -1842,6 +1842,61 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   padding: 3px 8px;
 }
 
+.coach-shortcuts,
+.coach-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin-top: 12px;
+}
+.coach-shortcuts a {
+  padding-block: 6px;
+}
+.check-scores {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 16px;
+  margin-bottom: 6px;
+}
+.check-scores label {
+  margin: 0;
+}
+.coach-actions label {
+  margin: 0;
+  padding-block: 6px;
+  cursor: pointer;
+}
+.coach-check small,
+#coach-settings summary small {
+  font-weight: 400;
+}
+.coach-extras > details {
+  padding: 0;
+}
+.coach-extras > details > summary {
+  padding-block: 14px;
+  font-size: 18px;
+}
+#coach-settings summary small {
+  margin-inline-start: 10px;
+}
+#coach-settings h3 {
+  margin-top: 22px;
+}
+#past-check-ins > details {
+  padding-inline-start: 18px;
+}
+@media (max-width: 720px) {
+  .check-scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .coach-shortcuts,
+  .coach-actions {
+    column-gap: 14px;
+  }
+}
 .coach-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));

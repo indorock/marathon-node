@@ -1,9 +1,26 @@
-<form method="post" action="/coach"><%- include('csrf') %>
-<input type="hidden" name="check" value="1">
-<% if(correction){ %><input name="correct" type="hidden" value="<%= correction %>"><% } %>
-<div class="grid"><% for(const key of ['fatigue','soreness','effort','minutes']){ %>
-<label><%= key==='minutes'?'Minutes available (0 if flexible)':key+' · 0–10' %><input type="number" min="0" max="<%= key==='minutes'?1440:10 %>" required name="<%= key %>" value="<%= r?.[key]||0 %>"></label><% } %></div>
-<label><input name="overtrained" type="checkbox" <%= r?.overtrained?'checked':'' %>> Feeling overtrained</label>
-<label><input name="injury" type="checkbox" <%= r?.injury?'checked':'' %>> Injured or in pain</label>
-<label>Question or change request<textarea name="question" maxlength="1000" placeholder="Can we move tomorrow’s intervals?"></textarea></label>
-<button><%= correction?'Correct report':'Send check-in' %></button></form>
+<form class="coach-check" method="post" action="/coach"><%- include('csrf') %>
+  <input type="hidden" name="check" value="1">
+  <% if(correction){ %><input name="correct" type="hidden" value="<%= correction %>"><% } %>
+  <div class="check-scores">
+    <% for(const [key,label] of Object.entries({fatigue:'Fatigue',soreness:'Soreness',effort:'Last run effort'})){ %>
+      <label><%= label %> <small>0–10</small>
+        <input type="number" inputmode="numeric" min="0" max="10" required name="<%= key %>" value="<%= r?.[key]||0 %>">
+      </label>
+    <% } %>
+    <label>Minutes available
+      <input type="number" inputmode="numeric" min="0" max="1440" required name="minutes" value="<%= r?.minutes||0 %>">
+    </label>
+  </div>
+  <small>Rate each from 0 (none) to 10 (maximum). Enter 0 minutes if you’re flexible.</small>
+  <div class="coach-actions">
+    <label><input name="overtrained" type="checkbox" <%= r?.overtrained?'checked':'' %>> Feeling overtrained</label>
+    <label><input name="injury" type="checkbox" <%= r?.injury?'checked':'' %>> Injured or in pain</label>
+  </div>
+  <label>Question or change request <small>(optional)</small>
+    <textarea name="question" rows="2" maxlength="1000" placeholder="Can we move tomorrow’s intervals?"></textarea>
+  </label>
+  <div class="row">
+    <button><%= correction?'Correct report':'Send check-in' %></button>
+    <small>Stride keeps check-ins private and doesn’t send them to AI.</small>
+  </div>
+</form>

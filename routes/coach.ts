@@ -229,7 +229,7 @@ coach.post('/coach', async (req, res) => {
       ],
     );
   });
-  res.redirect(303, question ? '/coach#coach-reply' : '/coach');
+  res.redirect(303, '/coach#coach-reply');
 });
 coach.post('/proposal/:id', async (req, res) => {
   const uid = req.session.uid!,

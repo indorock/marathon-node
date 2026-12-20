@@ -1,27 +1,26 @@
 <%- include('head') %>
 <div class="row"><h1>Coach</h1><a href="/coach/notifications">Notification settings</a></div>
+<div class="coach-shortcuts" role="navigation" aria-label="Coach shortcuts">
+  <a href="#check-in">Check in</a>
+  <a href="#chat">Ask coach</a>
+  <a href="#progress">Training progress</a>
+</div>
 <section id="daily">
   <div class="row"><h2><%= g.name %></h2><small><%= g.day %> · <%= info.days<0?'Race complete':info.days===0?'Race day':info.days+' days left' %></small></div>
   <dl class="coach-stats">
     <div><dt>This week</dt><dd><%= p.distance(loggedMeters,user.units) %></dd></div>
-    <div><dt>Plan sessions done</dt><dd><%= data.stats[0].done.length %> of <%= data.stats[0].due.length %></dd></div>
+    <div><dt>Sessions done</dt><dd><%= data.stats[0].done.length %> of <%= data.stats[0].due.length %></dd></div>
     <div><dt>Goal time</dt><dd><%= p.duration(g.target) %></dd></div>
   </dl>
-  <% if(!data.connection && comparisonAllowed){ %>
-    <form method="post" action="/strava/connect"><%- include('csrf') %>
-      <input type="hidden" name="from" value="coach">
-      <p>Already see your Strava runs in the community tracker? Connect the same Strava account to include them in your personal log and coaching.</p>
-      <button name="comparison" value="yes">Connect with Strava for training</button>
-    </form>
-  <% }else if(data.connection && !data.compare){ %>
+  <% if(data.connection && !data.compare){ %>
     <div class="coach-update">
       <h3>Strava runs are in your log only</h3>
       <p>This week’s total includes Strava. Coach can only assess manual and watch runs<% if(data.stats[0].meters){ %> (<%= p.distance(data.stats[0].meters,user.units) %> this week)<% } %>.</p>
       <% if(comparisonAllowed){ %>
-        <form method="post" action="/strava/comparison"><%- include('csrf') %>
+        <form method="post" action="/strava/comparison" class="coach-actions"><%- include('csrf') %>
           <input type="hidden" name="from" value="coach">
-          <p>Turn on plan comparison to include past and future Strava runs in coaching. You’ll be asked before sharing them with AI.</p>
           <button name="comparison" value="yes">Turn on plan comparison</button>
+          <small>You’ll be asked before sharing Strava runs with AI.</small>
         </form>
       <% }else{ %><p>Strava training analysis is unavailable on this site.</p><% } %>
     </div>
@@ -43,31 +42,19 @@
       <p><%= review.body %></p>
     </article>
   <% }else if(!info.warning){ %><h3><%= info.action %></h3><% } %>
-  <details><summary>Training progress and goal time</summary>
-    <% if(data.compare){ %><small>Strava runs count even without a workout link.</small><% } %>
-    <p><%= info.progressDetails %></p><p><%= info.goal %></p>
-  </details>
-  <% if(info.days>=0){ %>
-    <details><summary>Daily reviews · <%= daily && daily===g.daily_consent?'AI enabled':'Local guidance' %></summary>
-    <p>Coach checks your recent runs once a day after 07:00 (<%= user.zone %>). Your plan only changes when you approve a proposal.</p>
-    <% if(g.daily_consent && daily!==g.daily_consent){ %><p>Daily AI reviews are paused. Check your settings before enabling them again.</p><% } %>
-    <% if(daily || g.daily_consent){ %>
-      <form method="post" action="/coach/daily"><%- include('csrf') %>
-        <input type="hidden" name="goal" value="<%= g.id %>">
-        <% if(daily && g.daily_consent!==daily){ %>
-          <p>Each day, an external AI service receives your <%= data.compare?'full training log including Strava':'manual and watch runs' %> (dates, types, distances and times), your current plan and your goal assessment. Chats and check-ins stay on this server during daily reviews.</p>
-          <button name="daily" value="<%= daily %>">Enable daily AI reviews</button>
-        <% } %>
-        <% if(g.daily_consent){ %><button class="quiet" name="daily" value="off">Turn off daily AI reviews</button><% } %>
-      </form>
-    <% } %>
-    </details>
-  <% } %>
+</section>
+<section id="check-in">
+  <div class="row">
+    <h2>Check in with your coach</h2>
+    <% if(history.length){ %><small>Last check-in · <%= history[0].day===now?'Today':history[0].day %></small><% } %>
+  </div>
+  <%- include('check',{r:history[0]?.report,correction:null}) %>
 </section>
 <section id="chat">
 <h2>Talk through your plan</h2>
 <% const enabled = consent && user.chat_consent===consent;
-   const askFirst = consent && !enabled && user.chat_consent!=='off'; %>
+   const askFirst = consent && !enabled && user.chat_consent!=='off';
+   const showChatSettings = !askFirst && (consent || (user.chat_consent && user.chat_consent!=='off')); %>
 <% if(askFirst){ %>
   <form method="post" action="/coach/consent" class="coach-update"><%- include('csrf') %>
     <h3>Allow AI replies?</h3>
@@ -94,6 +81,8 @@
     <label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="What should I focus on this week?"></textarea></label>
     <button>Ask coach</button>
   </form>
+  <small>Keep personal and health details out of questions. AI can make mistakes. For pain or injury, consult a health professional.</small>
+<% } %>
   <div id="coach-wait" role="status"></div>
   <% if(messages.length){ %>
     <article id="coach-reply" aria-label="Latest reply" tabindex="-1">
@@ -101,22 +90,6 @@
       <p class="coach-answer"><strong>Coach · </strong><%= messages[0].answer %></p>
     </article>
   <% } %>
-  <% if(consent || (user.chat_consent && user.chat_consent!=='off')){ %>
-    <details>
-      <summary>AI replies · <%= enabled?'On':consent?'Off':'Paused' %></summary>
-      <form method="post" action="/coach/consent"><%- include('csrf') %>
-        <% if(consent){ %><%- include('chatPrivacy') %><% } %>
-        <% if(enabled || !consent){ %>
-          <button class="quiet" name="choice" value="off">Turn off AI replies</button>
-        <% }else{ %>
-          <button name="choice" value="<%= consent %>">Enable AI replies</button>
-        <% } %>
-      </form>
-    </details>
-  <% } %>
-<% } %>
-<details><summary>Check in with your coach</summary><%- include('check',{r:history[0]?.report,correction:null}) %></details>
-<small>Keep personal and health details out of questions. AI can make mistakes. For pain or injury, consult a health professional.</small>
 </section>
 <% if(pending){ %><section><h2>Proposed change</h2>
 <% if(!w||pending.fingerprint!==key){ %><p>Plan or log changed. Ask for another option.</p><% }else{ %>
@@ -128,15 +101,80 @@
 <% } %>
 <form method="post" action="/coach"><%- include('csrf') %><button class="quiet" name="alternate" value="yes">Another option</button></form>
 </section><% } %>
-<section><details><summary>Past check-ins</summary>
-<% for(const c of history){ %><details><summary><%= c.day %> · Fatigue <%= c.report.fatigue %>/10 <%= c.report.injury?'· Injury':'' %></summary><%- include('check',{r:c.report,correction:c.id}) %></details><% } %></details>
-<% const earlier = askFirst ? messages : messages.slice(1); if(earlier.length){ %>
-  <h2>Conversation history</h2>
-  <% for(const m of earlier){ %>
-    <article class="coach-history">
-      <p class="coach-question"><strong>You · </strong><%= m.question %></p>
-      <p><strong>Coach · </strong><%= m.answer %></p>
-    </article>
+<section id="progress">
+  <h2>Training progress and goal time</h2>
+  <p><%= info.progressDetails %></p>
+  <p><%= info.goal %></p>
+  <% if(data.compare){ %><small>Strava runs count even without a workout link.</small><% } %>
+  <% if(!data.connection && comparisonAllowed){ %>
+    <form method="post" action="/strava/connect"><%- include('csrf') %>
+      <input type="hidden" name="from" value="coach">
+      <p>Already see your Strava runs in the community tracker? Connect the same Strava account to include them in your personal log and coaching.</p>
+      <button name="comparison" value="yes">Connect with Strava for training</button>
+    </form>
   <% } %>
+</section>
+<% if(history.length || messages.length>1 || showChatSettings || info.days>=0){ %>
+<section class="coach-extras" aria-label="History and settings">
+  <% if(history.length){ %>
+    <details id="past-check-ins">
+      <summary>Past check-ins (<%= history.length %>)</summary>
+      <% for(const c of history){ %>
+        <details>
+          <summary>
+            <time datetime="<%= c.day %>"><%= c.day %></time> · Fatigue <%= c.report.fatigue %>/10 · Soreness <%= c.report.soreness %>/10
+            · Effort <%= c.report.effort %>/10 · <%= c.report.minutes ? c.report.minutes+' min' : 'Flexible' %><%= c.report.injury?' · Injury':'' %><%= c.report.overtrained?' · Overtrained':'' %>
+          </summary>
+          <%- include('check',{r:c.report,correction:c.id}) %>
+        </details>
+      <% } %>
+    </details>
+  <% } %>
+  <% if(messages.length>1){ %>
+    <details id="coach-conversations">
+      <summary>Conversation history (<%= messages.length-1 %>)</summary>
+      <% for(const m of messages.slice(1)){ %>
+        <article class="coach-history">
+          <p class="coach-question"><strong>You · </strong><%= m.question %></p>
+          <p><strong>Coach · </strong><%= m.answer %></p>
+        </article>
+      <% } %>
+    </details>
+  <% } %>
+  <% if(showChatSettings || info.days>=0){ %>
+    <details id="coach-settings">
+      <summary>
+        Coach settings
+        <% if(showChatSettings){ %><small>AI replies · <%= enabled?'On':consent?'Off':'Paused' %></small><% } %>
+        <% if(info.days>=0 && g.daily_consent && daily!==g.daily_consent){ %><small>Daily AI reviews paused</small><% } %>
+      </summary>
+      <% if(showChatSettings){ %>
+        <form method="post" action="/coach/consent"><%- include('csrf') %>
+          <% if(consent){ %><%- include('chatPrivacy') %><% } %>
+          <% if(enabled || !consent){ %>
+            <button class="quiet" name="choice" value="off">Turn off AI replies</button>
+          <% }else{ %>
+            <button name="choice" value="<%= consent %>">Enable AI replies</button>
+          <% } %>
+        </form>
+      <% } %>
+      <% if(info.days>=0){ %>
+        <h3>Daily reviews · <%= daily && daily===g.daily_consent?'AI enabled':g.daily_consent?'Paused':'Local guidance' %></h3>
+        <p>Coach checks your recent runs once a day after 07:00 (<%= user.zone %>). Your plan only changes when you approve a proposal.</p>
+        <% if(g.daily_consent && daily!==g.daily_consent){ %><p>Daily AI reviews are paused. Check your settings before enabling them again.</p><% } %>
+        <% if(daily || g.daily_consent){ %>
+          <form method="post" action="/coach/daily"><%- include('csrf') %>
+            <input type="hidden" name="goal" value="<%= g.id %>">
+            <% if(daily && g.daily_consent!==daily){ %>
+              <p>Each day, an external AI service receives your <%= data.compare?'full training log including Strava':'manual and watch runs' %> (dates, types, distances and times), your current plan and your goal assessment. Chats and check-ins stay on this server during daily reviews.</p>
+              <button name="daily" value="<%= daily %>">Enable daily AI reviews</button>
+            <% } %>
+            <% if(g.daily_consent){ %><button class="quiet" name="daily" value="off">Turn off daily AI reviews</button><% } %>
+          </form>
+        <% } %>
+      <% } %>
+    </details>
+  <% } %>
+</section>
 <% } %>
-</section></main></body></html>
+</main></body></html>
