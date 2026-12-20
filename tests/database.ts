@@ -25,6 +25,7 @@ export async function testDatabase() {
     'SLACK_TOKEN_KEY',
     'COACH_EMAIL_FROM',
     'COACH_EMAIL_RESEND_API_KEY',
+    'COACH_RESEND_API_KEY',
     'RESEND_API_KEY',
     'GEMINI_API_KEY',
     'ANTHROPIC_API_KEY',

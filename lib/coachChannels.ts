@@ -4,7 +4,11 @@ import { decrypt, encrypt } from './credentials';
 import { postSlackMessage } from './tracker/slack';
 
 function emailApiKey() {
-  return process.env.COACH_EMAIL_RESEND_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim();
+  return (
+    process.env.COACH_EMAIL_RESEND_API_KEY?.trim() ||
+    process.env.COACH_RESEND_API_KEY?.trim() ||
+    process.env.RESEND_API_KEY?.trim()
+  );
 }
 
 export function emailReady() {

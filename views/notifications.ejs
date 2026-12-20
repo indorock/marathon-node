@@ -11,7 +11,9 @@
 <section>
   <h2><%= channel==='email'?'Email':'Slack' %></h2>
   <% if(channel==='slack' && !slackEnabled){ %><p role="status">An administrator has paused Slack delivery. Your preferences will apply when it resumes.</p><% } %>
-  <% if(!ready){ %><p>Delivery is unavailable until your administrator configures this service.</p><% } %>
+  <% if(!ready){ %>
+    <p><%= channel==='email'?'Email notifications are unavailable until an administrator sets up the email provider and sender address.':'Slack direct messages are unavailable until an administrator sets up the Slack connection.' %></p>
+  <% } %>
   <% if(connected){ %>
     <p>Connected · <%= connected.workspace ? connected.workspace+' · ' : '' %><%= connected.destination %></p>
     <% if(connected.last==='failed'){ %><p class="coach-alert">Last delivery could not be confirmed. Check your connection.</p><% } %>

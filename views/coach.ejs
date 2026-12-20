@@ -34,9 +34,14 @@
   <% } %>
   <% if(info.recovery){ %><p role="alert" class="coach-alert"><strong>Recovery check</strong> · <%= info.recovery %></p><% } %>
   <% if(review && !info.warning){ %>
-    <h3>Daily review · <%= review.day %></h3>
-    <% if(review.recovery && !info.recovery){ %><p><strong>Recovery check</strong> · <%= review.recovery %></p><% } %>
-    <p><%= review.body %></p>
+    <article class="coach-review" aria-labelledby="review-title">
+      <div class="row">
+        <h3 id="review-title">Daily review</h3>
+        <time datetime="<%= review.day %>"><%= review.day %></time>
+      </div>
+      <% if(review.recovery && !info.recovery){ %><p><strong>Recovery check</strong> · <%= review.recovery %></p><% } %>
+      <p><%= review.body %></p>
+    </article>
   <% }else if(!info.warning){ %><h3><%= info.action %></h3><% } %>
   <details><summary>Training progress and goal time</summary>
     <% if(data.compare){ %><small>Strava runs count even without a workout link.</small><% } %>

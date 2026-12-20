@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { testDatabase } from './database';
-const { migrate, finish } = await testDatabase();
+const { migrate, rows, finish } = await testDatabase();
 const { signature } = await import('../lib/races');
 const { seed } = await import('../db/templates');
 const { createApp } = await import('../server');
@@ -143,6 +143,16 @@ try {
       ),
     );
     if (width === 1280) await page.getByText('Race details', { exact: true }).waitFor();
+    await rows(
+      `INSERT INTO coach_reviews(athlete,goal,day,body)
+       SELECT athlete,g.id,$1,$2 FROM goals g JOIN athletes a ON a.id=g.athlete
+       WHERE a.google_sub=$3 AND g.active`,
+      [
+        today('Europe/Berlin'),
+        'You’ve built a steady rhythm this week. Keep your next run easy enough to hold a conversation.',
+        'fixture-' + sub,
+      ],
+    );
     for (const path of ['/', '/activities', '/calendar', '/coach', '/settings', '/community']) {
       const response = await page.goto(path);
       assert.equal(response?.status(), 200, path);
@@ -343,6 +353,18 @@ try {
         }
       } else if (path === '/coach') {
         assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
+        const review = page.getByRole('article', { name: 'Daily review' });
+        await review.getByText(/steady rhythm/).waitFor();
+        assert.ok(
+          await review
+            .locator('p')
+            .last()
+            .evaluate(
+              (el) =>
+                parseFloat(getComputedStyle(el).fontSize) >
+                parseFloat(getComputedStyle(document.body).fontSize),
+            ),
+        );
       } else {
         assert.match(policy, /form-action 'self';/);
       }

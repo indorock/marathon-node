@@ -94,7 +94,7 @@ test('verified private channels, separate preferences, local-day claims and scop
   Object.assign(process.env, {
     ANTHROPIC_API_KEY: 'fake',
     COACH_EMAIL_FROM: 'coach@example.com',
-    COACH_EMAIL_RESEND_API_KEY: 'fixture',
+    COACH_RESEND_API_KEY: 'fixture',
     SLACK_CLIENT_ID: 'test',
     SLACK_CLIENT_SECRET: 'fixture',
     SLACK_TOKEN_KEY: Buffer.alloc(32, 2).toString('base64'),
