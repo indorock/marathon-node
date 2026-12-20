@@ -15,6 +15,7 @@ export async function slackEnabled(activityDay?: string) {
 interface SyncState {
   slack_enabled: boolean;
   post_after: string | null;
+  sync_start: Date | null;
   checked_at: Date | null;
   last_complete: Date | null;
   problem: string | null;
@@ -24,6 +25,7 @@ export async function settings() {
   const [state] = await rows<SyncState>(`
     SELECT EXISTS(SELECT FROM slack_settings WHERE enabled) AS slack_enabled,
       (SELECT post_after FROM slack_settings WHERE singleton) AS post_after,
+      (SELECT sync_start FROM slack_settings WHERE singleton) AS sync_start,
       max(recorded_at) FILTER(WHERE kind='automatic' AND problem IS NULL) AS checked_at,
       max(recorded_at) FILTER(WHERE kind='automatic' AND complete) AS last_complete,
       (SELECT problem FROM tracker_sync_log WHERE kind!='quota' ORDER BY id DESC LIMIT 1) AS problem,
@@ -146,6 +148,7 @@ export async function leaders(slack = false, previous = false, at = new Date()) 
     FROM shared_activities($1,$2) s LEFT JOIN strava_cache raw
       ON $3 AND raw.athlete=s.athlete AND raw.external_id=s.external_id
     WHERE s.is_run AND (NOT $3 OR (s.slack AND
+      slack_run_allowed(s.key,s.started,s.athlete,s.day) AND
       s.day > COALESCE((SELECT post_after FROM slack_settings WHERE singleton), '-infinity'::date) AND
       (s.external_id IS NULL OR NOT EXISTS (
         SELECT FROM connections c WHERE c.athlete=s.athlete AND c.imported_at >= $5

@@ -411,7 +411,21 @@ test('Strava authorization automatically enables the feed, rankings, Slack posts
   assert.equal((await poll(2)).posted, 0);
   assert.equal(messages.length, 0);
   await post(a, '/admin/tracker/slack/date', { after: add(loggedDay, -1) });
+  // A date filter cannot distinguish two activities on the day of a restore.
+  await rows('UPDATE slack_settings SET sync_start=$1', [run.start_date]);
+  await post(a, '/admin/tracker/slack/date', { clear: 'yes' });
+  assert.equal((await poll(30)).posted, 0);
+  assert.ok(!(await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
+  assert.ok((await leaders(false, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
+  await rows("UPDATE slack_settings SET sync_start=sync_start-interval '1 second'");
+  await rows("INSERT INTO slack_exclusions VALUES(encode(sha256(convert_to('strava-123','UTF8')),'hex'))");
+  assert.equal((await poll(30)).posted, 0);
+  assert.ok(!(await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
+  await request(app).get('/api/map/' + map_key + '.png').expect(200);
+  assert.equal(messages.length, 0);
+  await rows('DELETE FROM slack_exclusions');
   assert.equal((await poll(2)).posted, 1);
+  await rows('UPDATE slack_settings SET sync_start=NULL');
   await post(a, '/admin/tracker/slack/date', { clear: 'yes' });
   const activityUrl = 'https://www.strava.com/activities/123';
   const date = new Date(run.start_date);

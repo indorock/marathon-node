@@ -103,7 +103,9 @@ Configure the web server and worker with the same environment variables. Restart
 
 Migration 020 adds the global **Slack sync** switch under **Admin → Run sync**. It starts on and applies across workers and restarts. Switching it off stops new Slack posts, map uploads, recaps, test sends and Coach DMs, including during forced and scheduled syncs. Requests already sent to Slack can finish. Strava imports, rankings, email and in-app reviews continue. Saved preferences remain intact. Turning it back on allows recent unposted activities within the normal lookback window to post. Coach notifications skipped while off are not replayed.
 
-Migration 021 adds **Post activities after** next to the switch. Save a date to exclude that day and all earlier dates from automatic and forced activity posts and Slack weekly rankings. The filter uses the date in each runner’s log. It leaves Strava imports, in-app rankings and Coach messages unchanged. **Clear date** restores the usual lookback. Saving or clearing the filter does not start a sync or reset delivery history.
+Migration 021 adds **Post activities after** next to the switch. Save a date to exclude that day and all earlier dates from automatic and forced activity posts and Slack weekly rankings. The filter uses the date in each runner’s log. It leaves Strava imports, in-app rankings and Coach messages unchanged. **Clear date** removes this day filter. Saving or clearing the filter does not start a sync or reset delivery history.
+
+Migration 024 adds an optional recovery cutoff. When set, **Run sync** shows the exact time. Only runs starting strictly after `slack_settings.sync_start` qualify for Slack posts and rankings. Date-only entries qualify from the following day in the runner’s time zone. The `slack_exclusions` table stores hashes of previously imported activity keys to prevent replay after edits or reimports. Both protections survive changes to the date filter and the Slack switch.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |

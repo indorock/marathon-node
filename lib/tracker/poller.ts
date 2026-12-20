@@ -21,8 +21,15 @@ export async function deliver(
     `INSERT INTO tracker_deliveries(key,athlete)
      SELECT $1,$2 FROM slack_settings WHERE enabled
        AND ($3::date IS NULL OR post_after IS NULL OR $3 > post_after)
+       AND ($3::date IS NULL OR slack_run_allowed($4,$5,$2,$3))
      ON CONFLICT DO NOTHING RETURNING key`,
-    [key, athlete, 'blocks' in message ? null : message.day],
+    [
+      key,
+      athlete,
+      'blocks' in message ? null : message.day,
+      'blocks' in message ? null : message.key,
+      'blocks' in message ? null : message.started,
+    ],
   );
   if (!claimed.length) return false;
   try {
@@ -75,6 +82,7 @@ export async function poll(days?: number) {
       `SELECT key,athlete,external_id,slack FROM shared_activities($1,$2)
       WHERE started>=now()-make_interval(days=>$3)
       AND ($4::date IS NULL OR day > $4)
+      AND slack_run_allowed(key,started,athlete,day)
       AND (finished IS NULL OR finished<=now()-interval '30 minutes')
       ORDER BY started,key`,
       [lookback, config.post_after],

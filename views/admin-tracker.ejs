@@ -13,6 +13,9 @@
     </button>
   </form>
   <p id="slack-sync-help">Controls Slack activity posts, route maps, weekly recaps, test messages and Coach DMs for everyone. Strava imports, the run tracker and email continue when Slack is off.</p>
+  <% if(config.sync_start){ %>
+    <p>Slack posts and rankings only include runs started after <strong><%= config.sync_start.toLocaleString('en-GB',{timeZone:user.zone}) %> (<%= user.zone %>)</strong>. Restored runs stay excluded even if you clear the date below. Runs without a start time count from the next local day.</p>
+  <% } %>
   <form method="post" action="/admin/tracker/slack/date">
     <%- include('csrf') %>
     <div class="admin-fields">
