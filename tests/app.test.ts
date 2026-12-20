@@ -603,6 +603,71 @@ test('authorised Strava mileage counts before linking and informs reviewable wor
   assert.equal((await overview(uid, now, goal)).stats[0].meters, 5000);
   assert.deepEqual(unexpected, []);
 });
+test('Coach shows log-only mileage, explains the gap, then reviews all authorised runs before the plan starts', async (t) => {
+  const agent = request.agent(app);
+  await login(agent, 'Log only');
+  await onboard(agent, {});
+  const [{ id: uid }] = await rows("SELECT id FROM athletes WHERE google_sub='Log only'");
+  const goal = await active(uid);
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  Object.assign(process.env, {
+    STRAVA_COMPARISON_AGREEMENT: 'approved',
+    STRAVA_AI_PROVIDERS: 'anthropic',
+    ANTHROPIC_API_KEY: 'fixture',
+  });
+  await rows(
+    "INSERT INTO connections(athlete,account,credentials,synced) VALUES($1,'log-only','secret',now())",
+    [uid],
+  );
+  await rows(
+    `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport)
+    VALUES ($1,'run-1',$2,6200,1900,'Run'),($1,'run-2',$2::date-6,5000,1500,'TrailRun'),
+    ($1,'run-3',$2::date-7,4000,1250,'VirtualRun'),($1,'ride-1',$2,13000,1800,'Ride')`,
+    [uid, now],
+  );
+  await rows('UPDATE workouts SET day=day+30 WHERE goal=$1', [goal.id]);
+  const calls: any[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, opts: RequestInit) => {
+    calls.push(JSON.parse(JSON.parse(String(opts.body)).messages[0].content));
+    const text = JSON.stringify({ answer: 'The last four weeks show no logged runs.', intent: 'discuss' });
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+  });
+  const manual = await enableChat(agent);
+  const tracker = await agent.get('/community?range=week');
+  const distance = tracker.text.match(/<th scope="row">Distance<\/th><td>([^<]+)/)![1];
+  assert.notEqual(distance, '0 km');
+  const page = await agent.get('/coach').expect(/Strava runs are in your log only/);
+  assert.ok(page.text.includes('<dt>This week</dt><dd>' + distance + '</dd>'));
+  await post(agent, '/coach', { preset: 'progress', chatContext: manual });
+  await agent.get('/coach').expect(/Your Strava runs are saved in your run log/);
+  assert.equal(calls.length, 0);
+  await post(agent, '/coach', { question: 'How is my training going?', chatContext: manual });
+  assert.equal(calls.length, 0);
+  const updated = await post(agent, '/strava/comparison', { from: 'coach', comparison: 'yes' });
+  assert.equal(updated.headers.location, '/coach');
+  await agent.get('/coach').expect(/Allow AI replies/);
+  await post(agent, '/coach', { preset: 'progress', chatContext: manual });
+  assert.equal(calls.length, 0);
+  const chatContext = await enableChat(agent);
+  const stravaContext = (await agent.get('/coach')).text.match(/name="stravaContext" value="([^"]+)"/)![1];
+  await post(agent, '/coach', { preset: 'progress', chatContext, stravaContext });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].weeks[0].due, 0);
+  assert.equal(calls[0].recordedRunCount, 3);
+  assert.deepEqual(calls[0].lastSevenDays, { runs: 2, loggedMeters: 11200, movingSeconds: 3400 });
+  assert.equal(calls[0].weeks[0].loggedMeters, parseFloat(distance) * 1000);
+  assert.deepEqual(calls[0].history, []);
+  const [msg] = await rows('SELECT answer,ai_reply FROM messages WHERE athlete=$1 ORDER BY id DESC LIMIT 1', [
+    uid,
+  ]);
+  assert.equal(msg.ai_reply, null);
+  assert.match(msg.answer, /3 runs in your training log/);
+  assert.doesNotMatch(msg.answer, /no logged runs/i);
+});
+
 test('consented Strava summaries guide AI proposals with provider and connection isolation', async (t) => {
   const athlete = request.agent(app);
   await login(athlete, 'AI summaries');

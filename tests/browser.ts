@@ -226,14 +226,15 @@ try {
             'Strava',
           ]);
           if (width === 390) {
-            await click('Turn on plan comparison');
-            await page.getByText('Strava runs count towards weekly mileage', { exact: false }).waitFor();
-            await page
-              .locator('summary')
-              .filter({ hasText: /km logged/ })
-              .first()
-              .waitFor();
             await page.goto('/coach');
+            await page.getByText('Strava runs are in your log only').waitFor();
+            const thisWeek = page.locator('.coach-stats dd').first();
+            const before = await thisWeek.innerText();
+            assert.ok(['6.2 km', '10.7 km'].includes(before));
+            await click('Turn on plan comparison');
+            await page.getByText('Strava runs are in your log only').waitFor({ state: 'hidden' });
+            assert.equal(new URL(page.url()).pathname, '/coach');
+            assert.equal(await thisWeek.innerText(), before);
             await click('Review mileage and next workout');
             await page
               .getByText('Review my mileage and adjust my next workout if needed.', { exact: false })
@@ -272,6 +273,8 @@ try {
         } finally {
           globalThis.fetch = originalFetch;
         }
+      } else if (path === '/coach') {
+        assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
       } else {
         assert.match(policy, /form-action 'self';/);
       }

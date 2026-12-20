@@ -83,10 +83,10 @@ export function totalsPeriods(today: string) {
   };
 }
 
+type Run = Pick<Entry, 'day' | 'meters' | 'seconds'> & { id: number; reviewed: boolean };
 // Personal totals include private diary entries. Sharing and Slack settings
 // apply only to the community feed and leaderboard.
 export async function personalTotals(uid: number, today: string, from = add(today, -6), to = today) {
-  type Run = Pick<Entry, 'day' | 'meters' | 'seconds'> & { id: number; reviewed: boolean };
   const log = await rows<Run>(
     `SELECT id,day,meters,seconds,reviewed FROM activities
        WHERE athlete=$1 AND NOT excluded AND day <= $2
@@ -97,6 +97,11 @@ export async function personalTotals(uid: number, today: string, from = add(toda
      ORDER BY day DESC,id DESC`,
     [uid, today],
   );
+  return loggedTotals(log, from, to);
+}
+
+// Both overview and the tracker query group by day with local entries first.
+export function loggedTotals(log: Run[], from: string, to: string) {
   const selected = { runs: 0, meters: 0, seconds: 0 };
   const total = { ...selected };
   function count(stats: typeof total, run: Run) {

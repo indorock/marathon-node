@@ -3,20 +3,33 @@
 <section id="daily">
   <div class="row"><h2><%= g.name %></h2><small><%= g.day %> · <%= info.days<0?'Race complete':info.days===0?'Race day':info.days+' days left' %></small></div>
   <dl class="coach-stats">
-    <div><dt>This week</dt><dd><%= p.distance(data.stats[0].meters,user.units) %></dd></div>
+    <div><dt>This week</dt><dd><%= p.distance(loggedMeters,user.units) %></dd></div>
     <div><dt>Plan sessions done</dt><dd><%= data.stats[0].done.length %> of <%= data.stats[0].due.length %></dd></div>
     <div><dt>Goal time</dt><dd><%= p.duration(g.target) %></dd></div>
   </dl>
-  <% if(info.logSummary){ %><p><%= info.logSummary %></p><% } %>
   <% if(!data.connection && comparisonAllowed){ %>
-    <p><a href="/activities#strava">Connect with Strava for training</a> to include your runs in Coach, even if they already appear in the community tracker.</p>
+    <form method="post" action="/strava/connect"><%- include('csrf') %>
+      <input type="hidden" name="from" value="coach">
+      <p>Already see your Strava runs in the community tracker? Connect the same Strava account to include them in your personal log and coaching.</p>
+      <button name="comparison" value="yes">Connect with Strava for training</button>
+    </form>
   <% }else if(data.connection && !data.compare){ %>
-    <p>Coach uses manual and watch entries for distance and time.
-      <% if(comparisonAllowed){ %><a href="/activities#strava">Turn on plan comparison</a> to include your Strava runs.<% } %>
-    </p>
-  <% }else if(data.gap){ %>
+    <div class="coach-update">
+      <h3>Strava runs are in your log only</h3>
+      <p>This week’s total includes Strava. Coach can only assess manual and watch runs<% if(data.stats[0].meters){ %> (<%= p.distance(data.stats[0].meters,user.units) %> this week)<% } %>.</p>
+      <% if(comparisonAllowed){ %>
+        <form method="post" action="/strava/comparison"><%- include('csrf') %>
+          <input type="hidden" name="from" value="coach">
+          <p>Turn on plan comparison to include past and future Strava runs in coaching. You’ll be asked before sharing them with AI.</p>
+          <button name="comparison" value="yes">Turn on plan comparison</button>
+        </form>
+      <% }else{ %><p>Strava training analysis is unavailable on this site.</p><% } %>
+    </div>
+  <% } %>
+  <% if(info.logSummary){ %><p><%= info.logSummary %></p><% } %>
+  <% if(data.gap){ %>
     <p>Strava sync is incomplete. <a href="/activities#recent-runs">Check your run log</a>.</p>
-  <% }else if(!info.logSummary){ %>
+  <% }else if(!info.logSummary && data.compare){ %>
     <p>Coach has no measured runs in your log yet. <a href="/activities">Check your runs</a>.</p>
   <% } %>
   <% if(info.recovery){ %><p role="alert" class="coach-alert"><strong>Recovery check</strong> · <%= info.recovery %></p><% } %>
@@ -37,7 +50,7 @@
       <form method="post" action="/coach/daily"><%- include('csrf') %>
         <input type="hidden" name="goal" value="<%= g.id %>">
         <% if(daily && g.daily_consent!==daily){ %>
-          <p>Each day, an external AI service receives your full training log<%= data.compare?' including Strava':'' %> (dates, types, distances and times), your current plan and your goal assessment. Chats and check-ins stay on this server during daily reviews.</p>
+          <p>Each day, an external AI service receives your <%= data.compare?'full training log including Strava':'manual and watch runs' %> (dates, types, distances and times), your current plan and your goal assessment. Chats and check-ins stay on this server during daily reviews.</p>
           <button name="daily" value="<%= daily %>">Enable daily AI reviews</button>
         <% } %>
         <% if(g.daily_consent){ %><button class="quiet" name="daily" value="off">Turn off daily AI reviews</button><% } %>

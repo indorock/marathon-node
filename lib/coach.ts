@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { rows, type DB } from '../db/pg';
 import { add, diff, distance, duration, dow, monday, type Session, type Athlete, type Goal } from './plan';
 import type { overview, Activity } from './progress';
+import { comparisonAllowed } from './strava';
 
 export const report = z.object({
   fatigue: z.coerce.number().int().min(0).max(10),
@@ -116,6 +117,13 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
     done = s.stats.flatMap((x) => x.done),
     missed = s.stats.flatMap((x) => [...x.missed, ...x.skipped]);
   const recorded = s.trainingLog.filter((a) => !a.excluded && a.day <= now);
+  const logOnly = !s.compare && s.log.some((r) => r.id < 0 && !r.excluded);
+  const logNotice = logOnly
+    ? 'Your Strava runs are saved in your run log. ' +
+      (comparisonAllowed()
+        ? 'Turn on plan comparison on the Coach page to include them in your training review.'
+        : 'This site can only use manual and watch runs for coaching.')
+    : '';
   const runs = recorded.filter((a) => diff(now, a.day) < 28);
   const long = runs
     .filter((a) => a.kind === 'long' || done.some((w) => w.id === a.workout && w.kind === 'long'))
@@ -135,7 +143,7 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
   const logSummary = latest
     ? recorded.length +
       (recorded.length === 1 ? ' run' : ' runs') +
-      ' in your training log. Latest run · ' +
+      (logOnly ? ' available to Coach. Latest included run · ' : ' in your training log. Latest run · ') +
       latest.day +
       ' · ' +
       distance(latest.meters, user.units) +
@@ -208,7 +216,8 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
                 ? 'Resume without adding missed distance.'
                 : 'Keep the next planned recovery day.');
   return {
-    consistency: [logSummary, progressDetails].filter(Boolean).join(' '),
+    consistency: [logNotice, logSummary, progressDetails].filter(Boolean).join(' '),
+    logNotice,
     progressDetails,
     logSummary,
     goal: feasibility(g, s.trainingLog, now, user.units),

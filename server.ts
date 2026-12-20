@@ -35,7 +35,7 @@ export function createApp(identity = google) {
   const oauthPage = (provider: string) =>
     helmet.contentSecurityPolicy({ directives: { ...directives, 'form-action': ["'self'", provider] } });
   app.get(['/login', '/join'], oauthPage('https://accounts.google.com'));
-  app.get('/activities', oauthPage('https://www.strava.com'));
+  app.get(['/activities', '/coach'], oauthPage('https://www.strava.com'));
   app.get('/coach/notifications', oauthPage('https://slack.com'));
   app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url))));
   app.use(hooks);

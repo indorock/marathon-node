@@ -10,7 +10,7 @@ import { Router } from 'express';
 
 declare module 'express-session' {
   interface SessionData {
-    strava?: { state: string; uid: number; until: number; comparison: boolean };
+    strava?: { state: string; uid: number; until: number; comparison: boolean; fromCoach: boolean };
   }
 }
 // Requires an operator-specific agreement covering private analysis and retained coach history.
@@ -147,12 +147,14 @@ export async function sync(uid: number, manual = false, trackerDays?: number) {
     for (const r of runs) {
       const visible = r.visibility === 'everyone' && r.private !== true;
       await db.query(
-        `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport,device,kind,title,started_at,elapsed,elevation,public_activity,route,distance_meters,elevation_gain_meters) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
- ON CONFLICT(athlete,external_id) DO UPDATE SET
- (day,meters,seconds,sport,device,expires,kind,title,started_at,elapsed,elevation,public_activity,route,distance_meters,elevation_gain_meters)=
- (excluded.day,excluded.meters,excluded.seconds,excluded.sport,excluded.device,excluded.expires,excluded.kind,
- excluded.title,excluded.started_at,excluded.elapsed,excluded.elevation,excluded.public_activity,excluded.route,
- excluded.distance_meters,excluded.elevation_gain_meters)`,
+        `INSERT INTO strava_cache(
+          athlete, external_id, day, meters, seconds, sport, device, kind, title, started_at,
+          elapsed, elevation, public_activity, route, distance_meters, elevation_gain_meters
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+        ON CONFLICT (athlete, external_id) DO UPDATE SET
+          day=$3, meters=$4, seconds=$5, sport=$6, device=$7, kind=$8, title=$9, started_at=$10,
+          elapsed=$11, elevation=$12, public_activity=$13, route=$14, distance_meters=$15,
+          elevation_gain_meters=$16, expires=DEFAULT`,
         [
           uid,
           r.id,
@@ -207,6 +209,7 @@ strava.post('/strava/connect', (req, res) => {
     uid: req.session.uid!,
     state,
     comparison: comparisonAllowed() && req.body.comparison === 'yes',
+    fromCoach: req.body.from === 'coach',
     until: Date.now() + 600000,
   };
   res.redirect(
@@ -270,7 +273,10 @@ strava.get('/strava/callback', async (req, res) => {
     if (!inserted.rowCount) throw new Problem('Account already connected. Disconnect before switching.', 409);
   });
   const result = await sync(uid);
-  res.redirect(303, result === 'revoked' ? '/activities?removed=1' : '/activities#recent-runs');
+  res.redirect(
+    303,
+    result === 'revoked' ? '/activities?removed=1' : s.fromCoach ? '/coach' : '/activities#recent-runs',
+  );
 });
 strava.post('/strava/comparison', async (req, res) => {
   const enabled = z.enum(['yes', 'no']).parse(req.body.comparison) === 'yes';
@@ -282,7 +288,7 @@ strava.post('/strava/comparison', async (req, res) => {
     [req.session.uid, enabled],
   );
   if (!updated.length) throw new Problem('Connect to Strava first.', 404);
-  res.redirect(303, '/activities#recent-runs');
+  res.redirect(303, req.body.from === 'coach' ? '/coach' : '/activities#recent-runs');
 });
 strava.post('/strava/sync', async (req, res) => {
   const result = await sync(req.session.uid!, true);

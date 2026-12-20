@@ -1,4 +1,5 @@
 import { comparisonAllowed } from '../lib/strava';
+import { loggedTotals } from '../lib/tracker/data';
 import { latestReview } from '../lib/dailyCoach';
 import { askCoach, canAsk, chatConsent, dailyConsent, stravaConsent } from '../lib/aiCoach';
 import { coachSettings } from '../lib/models';
@@ -39,6 +40,17 @@ coach.get('/coach', async (req, res) => {
     user = res.locals.user;
   const ctx = await context(user, res.locals.now);
   const { active: model } = await coachSettings();
+  const week = ctx.data.stats[0];
+  // Show the same personal mileage as Run tracker, even in log-only mode.
+  // Only trainingLog is available to the analysis and the external service.
+  const loggedMeters =
+    ctx.data.connection && !ctx.data.compare
+      ? loggedTotals(
+          ctx.data.log.filter((r) => !r.excluded),
+          week.start,
+          res.locals.now,
+        ).selected.meters
+      : week.meters;
   const messages = await rows(
     'SELECT question,answer FROM messages WHERE athlete=$1 AND goal=$2 ORDER BY id DESC',
     [uid, ctx.g.id],
@@ -48,6 +60,7 @@ coach.get('/coach', async (req, res) => {
   const available = model && !ctx.info.warning && canAsk(model, ctx.data);
   res.render('coach', {
     prompts,
+    loggedMeters,
     comparisonAllowed: comparisonAllowed(),
     review: await latestReview(uid, ctx.g.id, res.locals.now),
     consent: available ? chatConsent(uid, model.id, ctx.data) : undefined,
@@ -110,8 +123,16 @@ coach.post('/coach', async (req, res) => {
     saved && saved !== 'off' && saved === req.body.chatContext && question && !req.body.check && !alt;
   const model = requested ? (await coachSettings()).active : undefined;
   const initial = requested ? await context(user, now) : undefined;
+  // Don't ask for a progress assessment of an empty subset of a populated log.
+  const reviewingRuns =
+    preset || /progress|training|mileage|pace|goal|distance|fitness|\bruns?\b/i.test(question);
+  const missingRuns = reviewingRuns && initial?.info.logNotice && !initial.info.logSummary;
   const response =
-    model && initial && !initial.info.warning && saved === chatConsent(uid, model.id, initial.data)
+    model &&
+    initial &&
+    !missingRuns &&
+    !initial.info.warning &&
+    saved === chatConsent(uid, model.id, initial.data)
       ? await askCoach(
           model,
           uid,
@@ -181,6 +202,7 @@ coach.post('/coach', async (req, res) => {
       answer +=
         ' I can review progress, assess your goal or propose a shorter run, a rest day or a move. Try “Why am I behind?”';
     if (ai) answer = ai.answer + (explain ? ' ' + previous.reason : '');
+    else if (reviewingRuns && info.logNotice && !info.logSummary && !info.warning) answer = info.logNotice;
     else if (requested) answer = 'Using local guidance for this question. ' + answer;
     if (option && !explain) {
       await db.query(

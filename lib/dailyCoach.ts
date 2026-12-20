@@ -33,7 +33,8 @@ async function review(user: Runner, day: string) {
   const data = await overview(uid, day, goal, undefined, 'all');
   const history = await checks(uid);
   const info = summary(goal, data, history, day, user);
-  const model = goal.daily_consent && !info.warning && (await coachSettings()).active;
+  const missingRuns = info.logNotice && !info.logSummary;
+  const model = goal.daily_consent && !info.warning && !missingRuns && (await coachSettings()).active;
   const ai =
     model && goal.daily_consent === dailyConsent(uid, model.id, goal, data)
       ? await askCoach(

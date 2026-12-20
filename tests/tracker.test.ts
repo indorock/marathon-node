@@ -651,8 +651,8 @@ test('imported runners sync without a login and only their verified Strava accou
   assert.ok(!(await leaders(true, false, midweek)).ranking.some((r) => r.name === 'Imported'));
   const [{ cache_id }] = await rows("SELECT cache_id FROM strava_cache WHERE external_id='871'");
   async function connect(agent: typeof a, status: number) {
-    const start = await post(agent, '/strava/connect', { comparison: 'yes' });
-    await agent
+    const start = await post(agent, '/strava/connect', { comparison: 'yes', from: 'coach' });
+    const callback = await agent
       .get('/strava/callback')
       .query({
         state: new URL(start.headers.location).searchParams.get('state'),
@@ -660,6 +660,7 @@ test('imported runners sync without a login and only their verified Strava accou
         scope: 'activity:read',
       })
       .expect(status);
+    if (status === 303) assert.equal(callback.headers.location, '/coach');
   }
   await a.get('/coach').expect(/Connect with Strava for training/);
   await connect(a, 303);
