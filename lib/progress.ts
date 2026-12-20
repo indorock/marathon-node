@@ -21,14 +21,16 @@ export interface Activity extends Run {
   device?: string | null;
 }
 const close = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= b * tolerance;
-function possibleDuplicate(run: Run, log: Activity[]) {
-  return log.find(
-    (r) =>
-      !r.excluded &&
-      r.day === run.day &&
-      close(run.meters, r.meters, 0.02) &&
-      close(run.seconds, r.seconds, 0.05),
+type RunMeasurement = Pick<Run, 'day' | 'meters' | 'seconds'>;
+export function sameRun(run: RunMeasurement, recorded: RunMeasurement) {
+  return (
+    recorded.day === run.day &&
+    close(run.meters, recorded.meters, 0.02) &&
+    close(run.seconds, recorded.seconds, 0.05)
   );
+}
+function possibleDuplicate(run: Run, log: Activity[]) {
+  return log.find((r) => !r.excluded && sameRun(run, r));
 }
 function matchingWorkout(run: Run, plan: Workout[], log: Activity[]) {
   const candidates = plan.filter((w) => w.day === run.day && w.kind !== 'rest' && w.status !== 'skipped');

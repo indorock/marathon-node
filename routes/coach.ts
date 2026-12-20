@@ -1,6 +1,6 @@
 import { comparisonAllowed } from '../lib/strava';
 import { latestReview } from '../lib/dailyCoach';
-import { askCoach, canAsk, coachConsent, dailyConsent, stravaConsent } from '../lib/aiCoach';
+import { askCoach, canAsk, chatConsent, dailyConsent, stravaConsent } from '../lib/aiCoach';
 import { coachSettings } from '../lib/models';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -50,7 +50,7 @@ coach.get('/coach', async (req, res) => {
     prompts,
     comparisonAllowed: comparisonAllowed(),
     review: await latestReview(uid, ctx.g.id, res.locals.now),
-    consent: available ? coachConsent(uid, model.id) : undefined,
+    consent: available ? chatConsent(uid, model.id, ctx.data) : undefined,
     daily: available ? dailyConsent(uid, model.id, ctx.g, ctx.data) : undefined,
     ...ctx,
     w,
@@ -58,6 +58,18 @@ coach.get('/coach', async (req, res) => {
     volume,
     stravaContext: stravaConsent(ctx.g, ctx.data),
   });
+});
+coach.post('/coach/consent', async (req, res) => {
+  const uid = req.session.uid!;
+  const choice = req.body.choice;
+  if (choice !== 'off') {
+    const { data, info } = await context(res.locals.user, res.locals.now);
+    const { active: model } = await coachSettings();
+    if (!model || info.warning || !canAsk(model, data) || choice !== chatConsent(uid, model.id, data))
+      throw new Problem('Coach settings changed. Reload Coach and try again.', 409);
+  }
+  await rows('UPDATE athletes SET chat_consent=$2 WHERE id=$1', [uid, choice]);
+  res.redirect(303, '/coach#chat');
 });
 coach.post('/coach/daily', async (req, res) => {
   const uid = req.session.uid!;
@@ -91,17 +103,15 @@ coach.post('/coach', async (req, res) => {
         .parse(req.body.question || '');
   const alt = req.body.alternate === 'yes';
   // Never hold database locks while waiting for model inference.
+  // Both the saved decision and the page that submitted this question must
+  // match. Old tabs cannot override a revocation or a change in data scope.
+  const saved = user.chat_consent;
   const requested =
-    typeof req.body.aiConsent === 'string' &&
-    req.body.aiConsent !== '' &&
-    question &&
-    !req.body.check &&
-    !alt;
-  // An old consent token must never send a question to a newly selected model.
+    saved && saved !== 'off' && saved === req.body.chatContext && question && !req.body.check && !alt;
   const model = requested ? (await coachSettings()).active : undefined;
   const initial = requested ? await context(user, now) : undefined;
   const response =
-    model && coachConsent(uid, model.id) === req.body.aiConsent && initial && !initial.info.warning
+    model && initial && !initial.info.warning && saved === chatConsent(uid, model.id, initial.data)
       ? await askCoach(
           model,
           uid,

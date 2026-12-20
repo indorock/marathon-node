@@ -46,27 +46,50 @@
     </details>
   <% } %>
 </section>
-<section>
+<section id="chat">
 <h2>Talk through your plan</h2>
-<form method="post" action="/coach"><%- include('csrf') %>
-  <% if(consent){ %>
-    <% if(data.compare){ %><input type="hidden" name="stravaContext" value="<%= stravaContext %>"><% } %>
-    <label>Reply type
-      <select name="aiConsent" aria-describedby="reply-info">
-        <option value="">Local guidance</option>
-        <option value="<%= consent %>">AI reply<%= data.compare?' with Strava summary':'' %></option>
-      </select>
-    </label>
-    <small id="reply-info">For an AI reply, an external service receives your question, up to four earlier exchanges, your full training log<%= data.compare?' including Strava':'' %> (dates, types, distances and times), your current plan and your goal assessment. This also applies to quick questions. <a href="/privacy">Privacy</a></small>
-  <% }else{ %><p><small>Local guidance active<%= data.gap?' while Strava sync is incomplete':info.warning?' for this health check-in':'' %>.</small></p><% } %>
-  <div class="coach-prompts">
-    <% for(const [key,prompt] of Object.entries(prompts)){ %>
-      <button class="quiet" name="preset" value="<%= key %>" formnovalidate><%= key==='next'?'Review mileage and next workout':prompt %></button>
+<% const enabled = consent && user.chat_consent===consent;
+   const askFirst = consent && !enabled && user.chat_consent!=='off'; %>
+<% if(askFirst){ %>
+  <form method="post" action="/coach/consent" class="coach-update"><%- include('csrf') %>
+    <h3>Allow AI replies?</h3>
+    <% if(user.chat_consent){ %><p>The coaching service or the data included in your questions has changed. Please review what you share.</p><% } %>
+    <%- include('chatPrivacy') %>
+    <p>You can change this choice anytime. Daily reviews are separate.</p>
+    <div class="actions">
+      <button name="choice" value="<%= consent %>">Enable AI replies</button>
+      <button class="quiet" name="choice" value="off">Keep questions local</button>
+    </div>
+  </form>
+<% }else{ %>
+  <% if(!consent){ %><p><small>Local guidance active<%= data.gap?' while Strava sync is incomplete':info.warning?' for this health check-in':'' %>.</small></p><% } %>
+  <form method="post" action="/coach"><%- include('csrf') %>
+    <% if(enabled){ %>
+      <input type="hidden" name="chatContext" value="<%= consent %>">
+      <% if(data.compare){ %><input type="hidden" name="stravaContext" value="<%= stravaContext %>"><% } %>
     <% } %>
-  </div>
-  <label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="What should I focus on this week?"></textarea></label>
-  <button>Ask coach</button>
-</form>
+    <div class="coach-prompts">
+      <% for(const [key,prompt] of Object.entries(prompts)){ %>
+        <button class="quiet" name="preset" value="<%= key %>" formnovalidate><%= key==='next'?'Review mileage and next workout':prompt %></button>
+      <% } %>
+    </div>
+    <label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="What should I focus on this week?"></textarea></label>
+    <button>Ask coach</button>
+  </form>
+  <% if(consent || (user.chat_consent && user.chat_consent!=='off')){ %>
+    <details>
+      <summary>AI replies · <%= enabled?'On':consent?'Off':'Paused' %></summary>
+      <form method="post" action="/coach/consent"><%- include('csrf') %>
+        <% if(consent){ %><%- include('chatPrivacy') %><% } %>
+        <% if(enabled || !consent){ %>
+          <button class="quiet" name="choice" value="off">Turn off AI replies</button>
+        <% }else{ %>
+          <button name="choice" value="<%= consent %>">Enable AI replies</button>
+        <% } %>
+      </form>
+    </details>
+  <% } %>
+<% } %>
 <details><summary>Check in with your coach</summary><%- include('check',{r:history[0]?.report,correction:null}) %></details>
 <small>Keep personal and health details out of questions. AI can make mistakes. For pain or injury, consult a health professional.</small>
 <% if(messages.length){ %><div id="coach-reply"><p><strong>You · </strong><%= messages[0].question %></p><p><strong>Coach · </strong><%= messages[0].answer %></p></div><% } %>

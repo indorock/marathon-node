@@ -8,26 +8,26 @@ export const milestones = [
   'Completed my goal race',
   'Back to consistent training',
 ] as const;
-export type Runner = {
-  id: number | null;
-  athlete: number;
+type SharedRace = {
+  id: number;
   display: string;
   state?: string;
   incoming?: string;
-  name?: string;
-  city?: string;
-  day?: string;
-  distance?: number;
+  name: string;
+  city: string;
+  day: string;
+  distance: number;
   source_url?: string;
 };
-export async function runners(g?: Goal, db?: DB) {
-  return rows<Runner>(
-    `SELECT g.id,a.id AS athlete,a.name AS display,r.name,r.city,r.day,r.distance,r.source_url,s.state,t.state AS incoming
-     FROM athletes a LEFT JOIN goals g ON g.athlete=a.id AND g.active AND g.discover
-     LEFT JOIN races r ON g.race=r.id
+export async function sharedRaces(g?: Goal, db?: DB) {
+  return rows<SharedRace>(
+    `SELECT g.id,a.name AS display,r.name,r.city,r.day,r.distance,r.source_url,s.state,t.state AS incoming
+     FROM athletes a JOIN goals g ON g.athlete=a.id AND g.active AND g.discover
+     JOIN races r ON g.race=r.id
      LEFT JOIN connections_social s ON s.author=g.id AND s.viewer=$1
      LEFT JOIN connections_social t ON t.author=$1 AND t.viewer=g.id
-     ORDER BY lower(a.name),a.id`,
+     WHERE g.id IS DISTINCT FROM $1
+     ORDER BY r.day,lower(a.name),a.id`,
     [g?.id ?? null],
     db,
   );

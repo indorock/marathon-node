@@ -32,10 +32,17 @@ export function canAsk(model: CoachModel, snapshot: Snapshot) {
 }
 
 // Bind consent to the server selection without exposing model identifiers in the browser.
-export function coachConsent(uid: number, model: string, context = 'question') {
+function coachConsent(uid: number, model: string, context: string) {
   return createHmac('sha256', process.env.SESSION_SECRET!)
     .update(JSON.stringify(['workout-history-v1', uid, model, context]))
     .digest('hex');
+}
+
+// Chat follows the athlete across goals. A new Strava connection or a change
+// in comparison permissions must not silently expand the data sent to AI.
+export function chatConsent(uid: number, model: string, snapshot: Snapshot) {
+  const scope = snapshot.compare ? snapshot.connection.coaching_scope : 'manual';
+  return coachConsent(uid, model, 'chat:' + scope);
 }
 
 export function dailyConsent(uid: number, model: string, goal: Goal, snapshot: Snapshot) {
