@@ -25,11 +25,11 @@ export async function email(to: string, subject: string, text: string) {
 }
 
 function slackKey() {
-  return Buffer.from(process.env.COACH_SLACK_TOKEN_KEY || '', 'base64');
+  return Buffer.from(process.env.SLACK_TOKEN_KEY || '', 'base64');
 }
 export function slackReady() {
   return Boolean(
-    process.env.COACH_SLACK_CLIENT_ID && process.env.COACH_SLACK_CLIENT_SECRET && slackKey().length === 32,
+    process.env.SLACK_CLIENT_ID && process.env.SLACK_CLIENT_SECRET && slackKey().length === 32,
   );
 }
 
@@ -39,7 +39,7 @@ export function authorizeSlack(state: string) {
   return (
     'https://slack.com/oauth/v2/authorize?' +
     new URLSearchParams({
-      client_id: process.env.COACH_SLACK_CLIENT_ID!,
+      client_id: process.env.SLACK_CLIENT_ID!,
       scope: 'chat:write',
       redirect_uri,
       state,
@@ -50,7 +50,7 @@ export function authorizeSlack(state: string) {
 const slackUser = z.string().regex(/^[UW][A-Z0-9]+$/);
 export async function connectSlack(uid: number, code: string) {
   if (!slackReady()) throw new Problem('Coach Slack messages are unavailable.', 503);
-  const auth = process.env.COACH_SLACK_CLIENT_ID + ':' + process.env.COACH_SLACK_CLIENT_SECRET;
+  const auth = process.env.SLACK_CLIENT_ID + ':' + process.env.SLACK_CLIENT_SECRET;
   try {
     const response = await fetch('https://slack.com/api/oauth.v2.access', {
       method: 'POST',

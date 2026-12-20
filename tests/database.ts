@@ -19,9 +19,9 @@ export async function testDatabase() {
   delete process.env.STRAVA_COMPARISON_AGREEMENT;
   delete process.env.STRAVA_AI_PROVIDERS;
   for (const name of [
-    'COACH_SLACK_CLIENT_ID',
-    'COACH_SLACK_CLIENT_SECRET',
-    'COACH_SLACK_TOKEN_KEY',
+    'SLACK_CLIENT_ID',
+    'SLACK_CLIENT_SECRET',
+    'SLACK_TOKEN_KEY',
     'COACH_EMAIL_FROM',
     'RESEND_API_KEY',
     'GEMINI_API_KEY',

@@ -94,9 +94,9 @@ test('verified private channels, separate preferences, local-day claims and scop
     ANTHROPIC_API_KEY: 'fake',
     COACH_EMAIL_FROM: 'coach@example.com',
     RESEND_API_KEY: 'fixture',
-    COACH_SLACK_CLIENT_ID: 'test',
-    COACH_SLACK_CLIENT_SECRET: 'fixture',
-    COACH_SLACK_TOKEN_KEY: Buffer.alloc(32, 2).toString('base64'),
+    SLACK_CLIENT_ID: 'test',
+    SLACK_CLIENT_SECRET: 'fixture',
+    SLACK_TOKEN_KEY: Buffer.alloc(32, 2).toString('base64'),
   });
   const mail: any[] = [],
     slack: any[] = [],
