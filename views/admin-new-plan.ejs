@@ -1,5 +1,5 @@
 <%- include('head') %>
-<a href="/admin">← Training plans</a>
+<a href="/admin/plans">← Training plans</a>
 <div class="plan-heading"><h1>Add training plan</h1></div>
 <p>Create a plan for a new distance or add another plan for an existing one.</p>
 <form action="/admin/plans" method="post" id="new-plan">
@@ -22,6 +22,6 @@
     <label><input type="checkbox" name="enabled">Enabled for new goals</label>
     <small>Leave this unchecked to finish editing before athletes can select the plan.</small>
   </section>
-  <div class="row plan-save"><a href="/admin">Cancel</a><button>Create plan</button></div>
+  <div class="row plan-save"><a href="/admin/plans">Cancel</a><button>Create plan</button></div>
 </form>
 </main></body></html>

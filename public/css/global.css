@@ -1286,35 +1286,59 @@ meter.planned::-moz-meter-bar {
   }
 }
 
-/* Training plan administration */
-
-.admin-settings {
-  position: relative;
+/* Administration */
+.admin-toolbar {
+  width: 100%;
+  min-height: 0;
   padding: 0;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
 }
-.admin-settings summary {
-  color: var(--blue);
-  padding: 8px 0;
+.admin-toolbar .eyebrow {
+  margin-right: auto;
 }
-.admin-settings a {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 2;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--blue);
-  padding: 13px 22px;
-  white-space: nowrap;
-  box-shadow: 0 6px 12px #101d3114;
+.admin-toolbar a {
+  padding: 12px 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+.admin-toolbar a[aria-current] {
+  border-color: currentColor;
+}
+@media (max-width: 380px) {
+  .admin-toolbar .eyebrow {
+    display: none;
+  }
+  .admin-toolbar {
+    justify-content: flex-start;
+  }
+}
+.admin-options {
+  border-top: 2px solid var(--ink);
+  margin-top: 24px;
+}
+.admin-options a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 20px 12px;
+  border-bottom: 1px solid var(--line);
   text-decoration: none;
 }
-.admin-settings a:hover {
+.admin-options a:hover,
+.admin-options a:focus-visible {
   background: var(--wash);
-  text-decoration: underline;
 }
-.admin-toolbar + .plan-heading {
-  margin-top: 4px;
+.admin-options strong {
+  font-size: 21px;
+}
+.admin-options span {
+  color: var(--sub);
+  font-weight: 400;
+}
+.admin-options .icon {
+  grid-area: 1 / 2 / 3;
 }
 .add-plan {
   display: inline-flex;

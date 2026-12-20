@@ -1,3 +1,4 @@
+import { comparisonAllowed } from '../lib/strava';
 import { latestReview } from '../lib/dailyCoach';
 import { askCoach, canAsk, coachConsent, dailyConsent, stravaConsent } from '../lib/aiCoach';
 import { coachSettings } from '../lib/models';
@@ -22,7 +23,7 @@ async function context(user: Athlete, now: string, db?: DB) {
   const g = await active(uid, db);
   if (!g) throw new Problem('Choose a goal first.');
   if (db) await db.query('SELECT id FROM goals WHERE athlete=$1 AND id=$2 FOR UPDATE', [uid, g.id]);
-  const data = await overview(uid, now, g, db),
+  const data = await overview(uid, now, g, db, 'all'),
     history = await checks(uid, db);
   const [pending] = await rows<Proposal>(
     "SELECT * FROM proposals WHERE athlete=$1 AND goal=$2 AND state='pending'",
@@ -47,6 +48,7 @@ coach.get('/coach', async (req, res) => {
   const available = model && !ctx.info.warning && canAsk(model, ctx.data);
   res.render('coach', {
     prompts,
+    comparisonAllowed: comparisonAllowed(),
     review: await latestReview(uid, ctx.g.id, res.locals.now),
     consent: available ? coachConsent(uid, model.id) : undefined,
     daily: available ? dailyConsent(uid, model.id, ctx.g, ctx.data) : undefined,
@@ -89,7 +91,12 @@ coach.post('/coach', async (req, res) => {
         .parse(req.body.question || '');
   const alt = req.body.alternate === 'yes';
   // Never hold database locks while waiting for model inference.
-  const requested = typeof req.body.aiConsent === 'string' && question && !req.body.check && !alt;
+  const requested =
+    typeof req.body.aiConsent === 'string' &&
+    req.body.aiConsent !== '' &&
+    question &&
+    !req.body.check &&
+    !alt;
   // An old consent token must never send a question to a newly selected model.
   const model = requested ? (await coachSettings()).active : undefined;
   const initial = requested ? await context(user, now) : undefined;
@@ -154,7 +161,11 @@ coach.post('/coach', async (req, res) => {
     else if (preset === 'progress') answer = info.consistency + ' ' + info.goal + ' ' + info.action;
     else if (preset === 'recovery') answer = info.consistency + ' ' + info.action;
     else if (/target|goal|realistic|pace|finish/i.test(question)) answer = info.goal + ' ' + info.action;
-    else if (/behind|progress|volume|mileage|kilomet|distance|miss|track|why/i.test(question))
+    else if (
+      /behind|progress|volume|mileage|kilomet|distance|miss|track|why|training|recorded|logged|\bruns?\b/i.test(
+        question,
+      )
+    )
       answer = info.consistency + ' ' + info.action;
     else if (!option && question)
       answer +=

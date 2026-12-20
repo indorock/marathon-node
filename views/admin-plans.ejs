@@ -1,12 +1,5 @@
 <%- include('head') %>
-<div class="row admin-toolbar">
-  <span class="eyebrow">Administration</span>
-  <details class="admin-settings">
-    <summary>Settings</summary>
-    <a href="/admin/tracker">Run sync</a>
-    <a href="/admin/coach">AI coaching</a>
-  </details>
-</div>
+<%- include('admin-nav',{page:'plans'}) %>
 <div class="row plan-heading">
   <h1>Training plans</h1>
   <a class="add-plan" href="/admin/plans/new"><span aria-hidden="true">+</span> Add training plan</a>

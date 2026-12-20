@@ -115,7 +115,8 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
   const due = s.stats.flatMap((x) => x.due),
     done = s.stats.flatMap((x) => x.done),
     missed = s.stats.flatMap((x) => [...x.missed, ...x.skipped]);
-  const runs = s.trainingLog.filter((a) => !a.excluded && diff(now, a.day) < 28);
+  const recorded = s.trainingLog.filter((a) => !a.excluded && a.day <= now);
+  const runs = recorded.filter((a) => diff(now, a.day) < 28);
   const long = runs
     .filter((a) => a.kind === 'long' || done.some((w) => w.id === a.workout && w.kind === 'long'))
     .slice(0, 2);
@@ -130,7 +131,19 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
   const total = comparable.reduce((n, w) => n + w.planned, 0);
   const volume = comparable.reduce((n, w) => n + w.goalMeters, 0);
   const over = volumeReview(s, g, now, user.units);
-  const consistency = [
+  const latest = recorded[0];
+  const logSummary = latest
+    ? recorded.length +
+      (recorded.length === 1 ? ' run' : ' runs') +
+      ' in your training log. Latest run · ' +
+      latest.day +
+      ' · ' +
+      distance(latest.meters, user.units) +
+      ' in ' +
+      duration(latest.seconds) +
+      '.'
+    : '';
+  const progressDetails = [
     s.stats[0].actual.length
       ? 'This week you logged ' +
         distance(s.stats[0].meters, user.units) +
@@ -164,7 +177,7 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
         : '',
     long.length
       ? 'Recent long runs, newest first: ' + long.map((a) => distance(a.meters, user.units)).join(', ') + '.'
-      : 'No recent long run recorded.',
+      : '',
     other
       ? 'At effort ' +
         first.effort +
@@ -195,7 +208,9 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
                 ? 'Resume without adding missed distance.'
                 : 'Keep the next planned recovery day.');
   return {
-    consistency,
+    consistency: [logSummary, progressDetails].filter(Boolean).join(' '),
+    progressDetails,
+    logSummary,
     goal: feasibility(g, s.trainingLog, now, user.units),
     recovery: warning || (over ? over + ' Check how you feel before your next run.' : ''),
     action,

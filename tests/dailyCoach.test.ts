@@ -169,6 +169,11 @@ test('verified private channels, separate preferences, local-day claims and scop
   assert.equal(reviews[1].recovery, null);
   assert.equal(ai.length, 1);
   assert.deepEqual(ai[0].history, []);
+  assert.equal(ai[0].recordedRunCount, 1);
+  assert.equal(ai[0].runs[0].meters, 9000);
+  assert.equal(ai[0].runs[0].workoutNumber, null);
+  assert.equal(ai[0].workouts[0].plannedMeters, 5000);
+  assert.equal(ai[0].workouts[0].status, 'planned');
   assert.doesNotMatch(JSON.stringify(ai), /Private|runner@example|U123|Ignore this draft/);
   assert.equal(slack.length, 1);
   assert.equal(slack[0].channel, 'U123');

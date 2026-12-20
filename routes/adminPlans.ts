@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Router, type RequestHandler } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 import { rows } from '../db/pg';
 import type { Template, StoredPlan } from '../db/templates';
@@ -32,7 +32,7 @@ function workoutTypes(plan: Template) {
   ];
 }
 
-export const listPlans: RequestHandler = async (req, res) => {
+plans.get('/', async (req, res) => {
   const templates =
     await rows(`SELECT name,full_name,distance,enabled,revision,jsonb_array_length(weeks) AS length
     FROM templates ORDER BY distance,full_name,name`);
@@ -41,8 +41,7 @@ export const listPlans: RequestHandler = async (req, res) => {
     planPath,
     changed: templates.find((t) => t.name === req.query.changed),
   });
-};
-plans.get('/', listPlans);
+});
 
 plans.get('/new', async (_req, res) => {
   const templates = await rows(`SELECT name,full_name,distance,jsonb_array_length(weeks) AS length

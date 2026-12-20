@@ -321,19 +321,6 @@ if (filterDistance) {
   filterDistance.onchange();
 }
 
-const menu = document.querySelector('.admin-settings');
-if (menu) {
-  document.addEventListener('click', (event) => {
-    if (!menu.contains(event.target)) menu.open = false;
-  });
-  menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    }
-  });
-}
-
 document.querySelector('#copy-invite')?.addEventListener('click', async (event) => {
   const button = event.currentTarget;
   const url = document.querySelector('#invite-link').href;

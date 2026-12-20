@@ -85,9 +85,17 @@ export function progress(
     };
   });
 }
-export async function overview(uid: number, now: string, goal: Goal | undefined, db?: DB) {
+export async function overview(
+  uid: number,
+  now: string,
+  goal: Goal | undefined,
+  db?: DB,
+  history: 'recent' | 'all' = 'recent',
+) {
   const plan = goal ? await schedule(uid, goal.id, db) : [];
-  const firstDay = add(now, 1 - logDays);
+  // The run log UI shows recent entries. Coach also needs earlier runs and
+  // completed sessions from plans that extend beyond that display window.
+  const firstDay = history === 'all' ? '-infinity' : add(now, 1 - logDays);
   const recorded = await rows<Activity>(
     'SELECT * FROM activities WHERE athlete=$1 AND day BETWEEN $2 AND $3 ORDER BY day DESC,id DESC',
     [uid, firstDay, now],

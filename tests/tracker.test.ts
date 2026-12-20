@@ -428,9 +428,14 @@ test('unconfirmed Slack deliveries stay claimed after a timeout', async (t) => {
 });
 
 test('imported runners sync without a login and only their verified Strava account can link them', async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
   const { stravaAccount, seal } = await import('../lib/strava');
   Object.assign(process.env, {
     STRAVA_CLIENT_ID: 'test',
+    STRAVA_COMPARISON_AGREEMENT: 'approved',
     STRAVA_CLIENT_SECRET: 'fixture',
     STRAVA_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),
     SLACK_CHANNEL_ID: 'C1',
@@ -483,7 +488,7 @@ test('imported runners sync without a login and only their verified Strava accou
   assert.ok(!(await leaders(true, false, midweek)).ranking.some((r) => r.name === 'Imported'));
   const [{ cache_id }] = await rows("SELECT cache_id FROM strava_cache WHERE external_id='871'");
   async function connect(agent: typeof a, status: number) {
-    const start = await post(agent, '/strava/connect');
+    const start = await post(agent, '/strava/connect', { comparison: 'yes' });
     await agent
       .get('/strava/callback')
       .query({
@@ -493,7 +498,9 @@ test('imported runners sync without a login and only their verified Strava accou
       })
       .expect(status);
   }
+  await a.get('/coach').expect(/Connect with Strava for training/);
   await connect(a, 303);
+  await a.get('/coach').expect(/3 runs in your training log/);
   const [linked] = await rows('SELECT athlete FROM connections WHERE account=$1', [account]);
   assert.equal(linked.athlete, 1);
   assert.equal((await rows('SELECT id FROM athletes WHERE id=$1', [id])).length, 0);

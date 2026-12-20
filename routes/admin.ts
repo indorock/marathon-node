@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { Problem } from '../lib/auth';
 import { coachSettings, selectModel } from '../lib/models';
 import { stravaProviderAllowed } from '../lib/aiCoach';
-import plans, { listPlans } from './adminPlans';
+import plans from './adminPlans';
 
 const admin = Router();
 admin.use((_req, res, next) => {
@@ -12,7 +12,8 @@ admin.use((_req, res, next) => {
 });
 admin.use('/tracker', trackerAdmin);
 admin.use('/plans', plans);
-admin.get('/', listPlans);
+admin.get('/', (_req, res) => res.redirect(303, '/admin/settings'));
+admin.get('/settings', (_req, res) => res.render('admin-settings'));
 admin.get('/coach', async (req, res) => {
   res.render('admin-coach', {
     ...(await coachSettings()),

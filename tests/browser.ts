@@ -239,7 +239,7 @@ try {
             await page.reload();
             await click('How’s my training going?');
             assert.equal(aiCalls.length, 0);
-            await page.getByLabel(/using my Strava training summary/).check();
+            await page.getByLabel('Reply type').selectOption({ label: 'AI reply with Strava summary' });
             await click('Review mileage and next workout');
             await page.getByText('Your Strava run counts', { exact: false }).first().waitFor();
             assert.equal(aiCalls.length, 1);
@@ -247,7 +247,7 @@ try {
             await page
               .getByLabel('Ask about progress', { exact: false })
               .fill('How does my Strava mileage compare?');
-            await page.getByLabel(/using my Strava training summary/).check();
+            await page.getByLabel('Reply type').selectOption({ label: 'AI reply with Strava summary' });
             await click('Ask coach');
             assert.equal(aiCalls.length, 2);
             assert.equal(aiCalls[1].history.length, 1);
@@ -337,15 +337,31 @@ try {
   }
   const [a, b] = pages;
   assert.equal(await b.getByRole('link', { name: 'Admin' }).count(), 0);
-  await a.getByRole('link', { name: 'Admin' }).click();
-  await a.getByRole('heading', { name: 'Training plans' }).waitFor();
-  await a.getByText('Settings', { exact: true }).click();
+  const adminNav = a.getByRole('navigation', { name: 'Administration' });
+  for (const width of [1280, 390, 320]) {
+    await a.setViewportSize({ width, height: 900 });
+    await a.getByRole('link', { name: 'Admin', exact: true }).click();
+    await a.getByRole('heading', { name: 'Settings' }).waitFor();
+    assert.equal(await adminNav.locator('[aria-current]').innerText(), 'Settings');
+    assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    if (process.env.PREVIEW_DIR)
+      await a.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'admin.png' });
+    await a.getByRole('link', { name: 'Run sync', exact: true }).click();
+    await a.getByRole('switch', { name: 'Slack sync' }).waitFor();
+    await a.getByLabel('Post activities after').waitFor();
+    await a.getByRole('link', { name: /Settings/ }).click();
+    await adminNav.getByRole('link', { name: 'Training plans' }).click();
+    await a.getByRole('heading', { name: 'Training plans' }).waitFor();
+    assert.equal(await adminNav.locator('[aria-current]').innerText(), 'Training plans');
+    await adminNav.getByRole('link', { name: 'Settings' }).click();
+  }
   await a.getByRole('link', { name: 'AI coaching' }).click();
   assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
   await a.getByLabel('Model', { exact: true }).selectOption('claude-haiku-5-5');
   await a.getByRole('button', { name: 'Save model' }).click();
   await a.getByRole('status').waitFor();
-  await a.getByRole('link', { name: /Training plans/ }).click();
+  await a.getByRole('link', { name: /Settings/ }).click();
+  await adminNav.getByRole('link', { name: 'Training plans' }).click();
   const planRow = a.locator('#plan-steady-5000');
   await planRow.getByRole('button', { name: /Disable/ }).click();
   await planRow.getByText('Disabled', { exact: true }).waitFor();
@@ -406,7 +422,7 @@ try {
   const picker = unsaved.getByRole('combobox', { name: 'Training plan', exact: true });
   await picker.selectOption(key);
   assert.equal(await picker.inputValue(), key);
-  await a.goto('/admin');
+  await a.goto('/admin/plans');
   await a.mouse.move(0, 0);
   for (const width of [1280, 390, 320]) {
     await a.setViewportSize({ width, height: 900 });
@@ -455,7 +471,7 @@ try {
   await unsaved.close();
   await a.setViewportSize({ width: 390, height: 900 });
   await b.goto('/coach');
-  await b.getByLabel(/want an AI reply/).waitFor();
+  assert.equal(await b.getByLabel('Reply type').inputValue(), '');
   assert.doesNotMatch(await b.content(), /anthropic|claude|haiku|gemini/i);
   await b.goto('/community');
   await a.goto('/community');

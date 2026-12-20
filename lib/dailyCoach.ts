@@ -30,7 +30,7 @@ async function review(user: Runner, day: string) {
     [uid, goal.id, day],
   );
   if (!lease) return;
-  const data = await overview(uid, day, goal);
+  const data = await overview(uid, day, goal, undefined, 'all');
   const history = await checks(uid);
   const info = summary(goal, data, history, day, user);
   const model = goal.daily_consent && !info.warning && (await coachSettings()).active;
@@ -69,7 +69,7 @@ async function review(user: Runner, day: string) {
       !current ||
       current.id !== goal.id ||
       current.daily_consent !== goal.daily_consent ||
-      fingerprint(current, day, await overview(uid, day, current, db), await checks(uid, db)) !==
+      fingerprint(current, day, await overview(uid, day, current, db, 'all'), await checks(uid, db)) !==
         fingerprint(goal, day, data, history)
     ) {
       await db.query(

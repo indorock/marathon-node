@@ -637,7 +637,15 @@ test('consented Strava summaries guide AI proposals with provider and connection
   assert.deepEqual(input.weeks[0].strava, { runs: 1, meters: 5000, movingSeconds: 1530, matchedRuns: 1 });
   assert.equal(input.weeks[0].loggedMeters, 5000);
   assert.equal(input.weeks[0].completed, 1);
-  assert.equal(input.upcoming[0].daysFromNow, 1);
+  assert.equal(input.workouts.length, (await schedule(uid, goal.id)).length);
+  assert.equal(input.workouts[0].status, 'done');
+  assert.equal(input.workouts[1].daysFromNow, 1);
+  assert.equal(input.workouts[1].plannedMeters, 10000);
+  assert.equal(input.workouts.at(-1).day, goal.day);
+  assert.equal(input.completedWorkoutCount, 1);
+  assert.deepEqual(input.runs, [
+    { day: now, kind: 'run', meters: 5000, movingSeconds: 1530, source: 'strava', workoutNumber: 1 },
+  ]);
   assert.doesNotMatch(JSON.stringify(input), /private|credentials|Berlin|fixture|9700|excluded/i);
   assert.ok(!JSON.stringify(input).includes(scope));
   await athlete
@@ -668,6 +676,8 @@ test('consented Strava summaries guide AI proposals with provider and connection
   await ask(gemini, undefined, 'Ordinary request');
   assert.deepEqual(calls[3].input.history, []);
   assert.equal(calls[3].input.weeks[0].strava, undefined);
+  assert.deepEqual(calls[3].input.runs, []);
+  await athlete.get('/coach').expect(/Turn on plan comparison/);
   await post(athlete, '/strava/comparison', { comparison: 'yes' });
   const renewed = await getContext();
   assert.notEqual(renewed, scope);
@@ -676,6 +686,73 @@ test('consented Strava summaries guide AI proposals with provider and connection
   await ask(gemini, renewed, 'I am injured');
   assert.equal(calls.length, 5);
   await pool.query('DELETE FROM connections WHERE athlete=$1', [uid]);
+});
+test('Coach includes full personal history, keeps targets separate and rejects false empty-log replies', async (t) => {
+  const agent = request.agent(app);
+  await login(agent, 'History');
+  await onboard(agent, {});
+  const [{ id: uid }] = await rows("SELECT id FROM athletes WHERE google_sub='History'");
+  const goal = await active(uid);
+  const [first] = await schedule(uid, goal.id);
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  Object.assign(process.env, {
+    STRAVA_COMPARISON_AGREEMENT: 'approved',
+    STRAVA_AI_PROVIDERS: 'anthropic',
+    ANTHROPIC_API_KEY: 'fixture-only',
+  });
+  await agent.get('/coach').expect(/Connect with Strava for training/);
+  await rows("UPDATE workouts SET status='done',kind='easy',meters=5555 WHERE id=$1", [first.id]);
+  await rows(
+    `INSERT INTO activities(athlete,day,kind,meters,seconds,source_id,excluded,title)
+      VALUES ($1,$2,'long',12000,3600,'private-watch',false,'private title'),
+             ($1,$3,'benchmark',4000,1200,null,false,null),
+             ($1,$3,'run',9837,1400,null,true,null),
+             ($1,$4,'run',9118,1500,null,false,null),
+             (1,$3,'easy',3871,1000,null,false,null)`,
+    [uid, add(now, -200), add(now, -35), add(now, 1)],
+  );
+  await rows(
+    "INSERT INTO connections(athlete,account,credentials,synced,comparison) VALUES($1,'history','secret',now(),true)",
+    [uid],
+  );
+  await rows(
+    `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport)
+      VALUES ($1,'duplicate',$2,4000,1200,'Run'),
+             ($1,'trail',$3,6134,1567,'TrailRun')`,
+    [uid, add(now, -35), add(now, -45)],
+  );
+  let input: any;
+  t.mock.method(globalThis, 'fetch', async (_url: string, opts: RequestInit) => {
+    input = JSON.parse(JSON.parse(String(opts.body)).messages[0].content);
+    const text = JSON.stringify({ answer: 'No runs have been recorded.', intent: 'discuss' });
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+  });
+  const page = await agent.get('/coach').expect(/3 runs in your training log/);
+  const stravaContext = page.text.match(/name="stravaContext" value="([^"]+)"/)![1];
+  await post(agent, '/coach', {
+    preset: 'progress',
+    aiConsent: coachConsent(uid, 'claude-sonnet-5-5'),
+    stravaContext,
+  });
+  assert.equal(input.recordedRunCount, 3);
+  assert.equal(input.completedWorkoutCount, 1);
+  assert.ok(input.weeks.every((week: any) => week.runs === 0));
+  assert.deepEqual(
+    input.runs.map((r: any) => [r.source, r.meters, r.workoutNumber]),
+    [
+      ['manual', 4000, null],
+      ['strava', 6134, null],
+      ['watch', 12000, null],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(input), /private|9837|9118|3871|secret/);
+  const [message] = await rows('SELECT answer,ai_reply FROM messages WHERE athlete=$1', [uid]);
+  assert.equal(message.ai_reply, null);
+  assert.match(message.answer, /3 runs in your training log/);
+  assert.doesNotMatch(message.answer, /No runs have been recorded/);
 });
 test('race API results retain signed identity, tampering falls back to manual entry and resets old sharing', async (t) => {
   const fixture = {
@@ -735,7 +812,10 @@ test('Gemini follow-ups, private scope, model intent, outage fallback and safety
   const goal = await active(1);
   await post(a, '/coach', { question: 'Local question' });
   assert.equal(sent.length, 0);
-  await a.get('/coach').expect(/want an AI reply/);
+  await a
+    .get('/coach')
+    .expect(/<select name="aiConsent"/)
+    .expect((r) => assert.doesNotMatch(r.text, /18 or older|type="checkbox" name="aiConsent"/));
   await post(a, '/coach', {
     question: 'Could we dial it back a little?',
     aiConsent: coachConsent(1, 'gemini-3.8-flash'),
@@ -777,10 +857,14 @@ test('admin allowlist, CSRF, model validation, key secrecy and selection persist
   process.env.GEMINI_API_KEY = 'fixture-google-secret';
   await post(a, '/admin/coach', { model: 'claude-unlisted' }, 400);
   await post(a, '/admin/coach', { model });
+  await a.get('/admin').expect(303).expect('Location', '/admin/settings');
+  await b.get('/admin/settings').expect(403);
   await a
-    .get('/admin')
+    .get('/admin/settings')
     .expect(200)
-    .expect(/Training plans/)
+    .expect(/href="\/admin\/plans">Training plans/)
+    .expect(/href="\/admin\/tracker"/)
+    .expect(/href="\/admin\/coach"/)
     .expect((res) => assert.doesNotMatch(res.text, /active-model/));
   await b.get('/admin/coach').expect(403);
   const result = await a.get('/admin/coach').expect(200);
