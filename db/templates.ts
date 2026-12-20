@@ -1,5 +1,9 @@
 import { transaction, type DB } from './pg';
-import type { WeekRecord, ActivityTypeRecord, EventRecord } from './adapters/interface';
+
+interface WeekRecord {
+  week_number: number;
+  days: { day_number: number; activity_type: string; description: string }[];
+}
 
 export interface Template {
   name: string;
@@ -9,21 +13,14 @@ export interface Template {
   enabled: boolean;
   distance: number;
   weeks: WeekRecord[];
-  info: ActivityTypeRecord[];
+  info: { type: string; description: string }[];
 }
 export type StoredPlan = Template & { revision: number };
-async function save(db: DB, t: Template, mode: 'seed' | 'import') {
+async function seedTemplate(db: DB, t: Template) {
   // Seeding adds missing defaults without replacing locally edited schedules.
-  const conflict =
-    mode === 'seed'
-      ? 'DO NOTHING'
-      : `DO UPDATE SET
-    (full_name,source_url,weekstarts,enabled,distance,weeks,info)=
-    (excluded.full_name,excluded.source_url,excluded.weekstarts,excluded.enabled,excluded.distance,excluded.weeks,excluded.info),
-    revision=templates.revision+1 WHERE NOT templates.admin_edited`;
   await db.query(
     `INSERT INTO templates(name,full_name,source_url,weekstarts,enabled,distance,weeks,info)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(name) ${conflict}`,
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(name) DO NOTHING`,
     [
       t.name,
       t.full_name || t.name,
@@ -65,98 +62,22 @@ export async function seed() {
           };
         }),
       }));
-      await save(
-        db,
-        {
-          name: 'steady-' + distance,
-          full_name: label + ' · ' + long.length + ' weeks',
-          distance,
-          enabled: true,
-          weekstarts: 'mon',
-          weeks,
-          info: [
-            { type: 'easy', description: 'Comfortable, conversational running.' },
-            {
-              type: 'tempo',
-              description: 'Controlled sustained effort, with easy running to warm up and cool down.',
-            },
-            { type: 'long', description: 'Steady endurance run at a conversational effort.' },
-          ],
-        },
-        'seed',
-      );
+      await seedTemplate(db, {
+        name: 'steady-' + distance,
+        full_name: label + ' · ' + long.length + ' weeks',
+        distance,
+        enabled: true,
+        weekstarts: 'mon',
+        weeks,
+        info: [
+          { type: 'easy', description: 'Comfortable, conversational running.' },
+          {
+            type: 'tempo',
+            description: 'Controlled sustained effort, with easy running to warm up and cool down.',
+          },
+          { type: 'long', description: 'Steady endurance run at a conversational effort.' },
+        ],
+      });
     }
   });
-}
-export async function importLegacy() {
-  const mongo = process.env.DB_ADAPTER === 'mongodb';
-  const { getAdapter } = await import('./database');
-  const source = await getAdapter();
-  let programs: { name: string; enabled?: boolean | number }[] = [],
-    events: EventRecord[] = [];
-  try {
-    if (mongo) {
-      const { MongoClient } = await import('mongodb');
-      const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017');
-      try {
-        const db = client.db(process.env.MONGODB_DB || 'marathon');
-        programs = await db
-          .collection<{ name: string; enabled?: boolean }>('training_programs')
-          .find()
-          .toArray();
-        events = await db
-          .collection<EventRecord>('events')
-          .find({}, { projection: { _id: 0 } })
-          .toArray();
-      } finally {
-        await client.close();
-      }
-    } else {
-      const { DatabaseSync } = await import('node:sqlite');
-      const legacy = new DatabaseSync(process.env.DB_PATH || 'db/marathon.db', { readOnly: true });
-      try {
-        programs = legacy.prepare('SELECT * FROM training_programs').all() as typeof programs;
-        events = legacy.prepare('SELECT * FROM events').all() as unknown as EventRecord[];
-      } finally {
-        legacy.close();
-      }
-    }
-    await transaction(async (db) => {
-      for (const p of programs) {
-        const meta = await source.getProgram(p.name);
-        if (!meta) throw Error('Missing template');
-        const km = p.name.match(/(\d+(?:\.\d+)?)k/i);
-        const distance = /half[ _-]?marathon/i.test(p.name)
-          ? 21098
-          : km
-            ? Math.round(Number(km[1]) * 1000)
-            : 42195;
-        const alwaysEnabled = [5000, 10000, 21098].some((m) => Math.abs(m - distance) <= 5);
-        await save(
-          db,
-          {
-            ...meta,
-            distance,
-            enabled: alwaysEnabled || Boolean(p.enabled ?? true),
-            weeks: await source.getSchedule(p.name),
-            info: await source.getActivityTypes(p.name),
-          },
-          'import',
-        );
-      }
-      for (const e of events)
-        await db.query(
-          `INSERT INTO races(name,day,distance,legacy,legacy_key) VALUES($1,$2,$3,$4,$5) ON CONFLICT(legacy_key) DO NOTHING`,
-          [
-            e.race_name,
-            e.race_datetime.slice(0, 10),
-            Number(process.env.LEGACY_DISTANCE_M || 42195),
-            e,
-            e.race_name + '@' + e.race_datetime,
-          ],
-        );
-    });
-  } finally {
-    await source.close?.();
-  }
 }

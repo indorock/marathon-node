@@ -7,21 +7,16 @@
   "scripts": {
     "build": "tsup && node -e \"for (const dir of ['views','public']) require('node:fs').cpSync(dir,'dist/'+dir,{recursive:true})\"",
     "start": "node dist/app.js",
-    "seed:sqlite": "tsx db/seed.ts",
-    "seed:b2run": "tsx db/add-6k-programs.ts",
-    "seed:mongo": "tsx db/seed-mongo.ts",
     "dev": "tsx watch app.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "migrate": "tsx db/manage.ts migrate",
     "seed": "tsx db/manage.ts seed",
-    "import": "tsx db/manage.ts import",
     "worker": "node dist/worker.js",
     "worker:dev": "tsx worker.ts",
     "test:browser": "tsx tests/browser.ts"
   },
   "dependencies": {
-    "@xmldom/xmldom": "^0.8.10",
     "connect-pg-simple": "^10.0.0",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
@@ -31,7 +26,6 @@
     "express-session": "^1.19.0",
     "google-auth-library": "^11.4.1",
     "helmet": "^9.0.0",
-    "mongodb": "^7.10.1",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
     "zod": "^4.6.7"
@@ -44,7 +38,6 @@
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
-    "@types/xmldom": "^0.1.34",
     "playwright": "1.61.1",
     "prettier": "^3.10.3",
     "supertest": "^7.3.2",

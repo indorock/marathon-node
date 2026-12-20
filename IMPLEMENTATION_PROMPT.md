@@ -19,7 +19,7 @@ Use the following initial product defaults where the brief leaves a choice open.
 
 ## 1. Give each athlete a private account and plan
 
-- Make PostgreSQL the primary data store. Add versioned migrations, constraints, indexes, a repeatable local setup, and a documented import path for existing events and training templates. Inspect the SQLite and MongoDB adapters and XML seeding scripts. Preserve program metadata, enabled flags, week order, workout descriptions, and activity explanations. Provide sample data that works without the sibling XML directory.
+- Use PostgreSQL for application data. Include versioned migrations, constraints, indexes, a repeatable local setup and sample data. Preserve program metadata, enabled flags, week order, workout descriptions, and activity explanations.
 - Separate shared race editions and training templates from athlete-owned goals, dated workouts, revisions, activities, check-ins, conversations, and social permissions. Keep a baseline plan and a current plan so later changes can be explained.
 - Implement Google sign-in with OpenID Connect, first-login account creation, returning login, and logout. Use stable provider identifiers, validated callbacks, persistent server-side sessions, session rotation and expiry, secure production cookies, and CSRF protection. Enforce ownership on every private read and mutation, including background jobs. Escape user and provider content in EJS and keep secrets and personal data out of logs.
 - Replace the single global event and cookie-based plan selection for signed-in users. Legacy URL parameters and cookies must never silently change a saved goal or grant access to another account.
@@ -68,5 +68,5 @@ Use the following initial product defaults where the brief leaves a choice open.
 
 - Deliver working routes, views, database migrations, background processing, and provider integrations. Wire the full journey together from first login through an accepted plan change and a followed athlete’s feed update.
 - Add automated unit tests for scheduling, race matching, workout reconciliation, progress calculations, and coach decisions. Include PostgreSQL integration tests for access control, sessions, sync idempotency, and plan revisions. Exercise the acceptance checks with two independent users and mocked provider responses.
-- Update `README.md`, `.env.example`, and npm scripts for a clean install, migration, import, seed, development, production build, worker startup, and tests. Include OAuth callback configuration and a short manual verification guide. Keep real secrets out of the repository.
+- Update `README.md`, `.env.example`, and npm scripts for a clean install, migration, seed, development, production build, worker startup, and tests. Include OAuth callback configuration and a short manual verification guide. Keep real secrets out of the repository.
 - Run the build, TypeScript checks, and tests. Report what shipped, the commands and results, any migrations or credentials required, and anything that could not be verified. Clearly distinguish fixture-based tests from live provider checks.

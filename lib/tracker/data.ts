@@ -1,5 +1,6 @@
 import { rows } from '../../db/pg';
-import { unit } from '../plan';
+import { add, monday, unit } from '../plan';
+import { sameRun } from '../progress';
 
 import { trackerConfig } from './config';
 
@@ -62,7 +63,7 @@ export interface Entry {
   external_id: string | null;
   map_key: string | null;
 }
-export function pace(r: Entry, units: string) {
+export function pace(r: Pick<Entry, 'meters' | 'seconds'>, units: string) {
   if (r.meters < 100 || r.seconds <= 0) return '—';
   const n = Math.round((r.seconds * unit(units)) / r.meters);
   return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0') + ' /' + units;
@@ -73,14 +74,53 @@ export function latest(limit: number, offset = 0) {
     [limit, offset],
   );
 }
-export async function summary() {
-  const [s] = await sharedRows(
-    `SELECT count(*)::int AS total,
-    count(*) FILTER(WHERE started>=now()-interval '7 days')::int AS recent,
-    coalesce(sum(meters),0)::float8 AS meters, coalesce(sum(seconds),0)::float8 AS seconds,
-    count(DISTINCT athlete)::int AS runners FROM shared_activities($1,$2)`,
+export function totalsPeriods(today: string) {
+  return {
+    recent: { label: 'Last 7 days', from: add(today, -6) },
+    week: { label: 'This week', from: monday(today) },
+    month: { label: 'This month', from: today.slice(0, 7) + '-01' },
+    year: { label: 'This year', from: today.slice(0, 4) + '-01-01' },
+  };
+}
+
+// Personal totals include private diary entries. Sharing and Slack settings
+// apply only to the community feed and leaderboard.
+export async function personalTotals(uid: number, today: string, from = add(today, -6), to = today) {
+  type Run = Pick<Entry, 'day' | 'meters' | 'seconds'> & { id: number; reviewed: boolean };
+  const log = await rows<Run>(
+    `SELECT id,day,meters,seconds,reviewed FROM activities
+       WHERE athlete=$1 AND NOT excluded AND day <= $2
+     UNION ALL
+     SELECT -cache_id AS id,day,meters,seconds,reviewed FROM strava_cache
+       WHERE athlete=$1 AND NOT excluded AND day <= $2 AND expires>now()
+       AND sport IN ('Run','TrailRun','VirtualRun')
+     ORDER BY day DESC,id DESC`,
+    [uid, today],
   );
-  return s;
+  const selected = { runs: 0, meters: 0, seconds: 0 };
+  const total = { ...selected };
+  function count(stats: typeof total, run: Run) {
+    stats.runs++;
+    stats.meters += run.meters;
+    stats.seconds += run.seconds;
+  }
+  // Local entries sort before imports on each day. Pair each at most once,
+  // preserving separate same-day runs and explicit inclusion decisions.
+  const unpaired: Run[] = [];
+  for (const run of log) {
+    if (unpaired.length && unpaired[0].day !== run.day) unpaired.length = 0;
+    if (run.id > 0) unpaired.push(run);
+    else if (!run.reviewed) {
+      const match = unpaired.findIndex((r) => sameRun(run, r));
+      if (match !== -1) {
+        unpaired.splice(match, 1);
+        continue;
+      }
+    }
+    count(total, run);
+    if (run.day >= from && run.day <= to) count(selected, run);
+  }
+  return { selected, total };
 }
 
 export type Leader = { name: string; meters: number; runs: number };
@@ -97,14 +137,16 @@ export async function leaders(slack = false, previous = false, at = new Date()) 
     [at, previous ? 1 : 0],
   );
   const ranking = await sharedRows<Leader>(
-    `SELECT name,sum(meters)::float8 AS meters,count(*)::int AS runs
-    FROM shared_activities($1,$2) s WHERE is_run AND (NOT $3 OR (slack AND
+    `SELECT s.name,sum(coalesce(raw.distance_meters,s.meters))::float8 AS meters,count(*)::int AS runs
+    FROM shared_activities($1,$2) s LEFT JOIN strava_cache raw
+      ON $3 AND raw.athlete=s.athlete AND raw.external_id=s.external_id
+    WHERE s.is_run AND (NOT $3 OR (s.slack AND
       s.day > COALESCE((SELECT post_after FROM slack_settings WHERE singleton), '-infinity'::date) AND
       (s.external_id IS NULL OR NOT EXISTS (
         SELECT FROM connections c WHERE c.athlete=s.athlete AND c.imported_at >= $5
       ))))
     AND started >= $4 AND started < $5
-    GROUP BY athlete,name ORDER BY meters DESC,lower(name),athlete LIMIT 10`,
+    GROUP BY s.athlete,s.name ORDER BY meters DESC,lower(s.name),s.athlete LIMIT 10`,
     [slack, window.start, window.end],
   );
   return { ...window, ranking };

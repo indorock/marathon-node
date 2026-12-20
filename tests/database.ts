@@ -16,6 +16,7 @@ export async function testDatabase() {
   process.env.DATABASE_URL = isolated.toString();
   process.env.SESSION_SECRET = 'test-only-'.repeat(5);
   process.env.NODE_ENV = 'test';
+  process.env.INVITE_TOKEN = 'fixture-invitation';
   delete process.env.STRAVA_COMPARISON_AGREEMENT;
   delete process.env.STRAVA_AI_PROVIDERS;
   for (const name of [
@@ -23,6 +24,7 @@ export async function testDatabase() {
     'SLACK_CLIENT_SECRET',
     'SLACK_TOKEN_KEY',
     'COACH_EMAIL_FROM',
+    'COACH_EMAIL_RESEND_API_KEY',
     'RESEND_API_KEY',
     'GEMINI_API_KEY',
     'ANTHROPIC_API_KEY',

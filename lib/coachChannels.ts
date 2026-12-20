@@ -3,34 +3,48 @@ import { origin, Problem } from './auth';
 import { decrypt, encrypt } from './credentials';
 import { postSlackMessage } from './tracker/slack';
 
-export function emailReady() {
-  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.COACH_EMAIL_FROM?.trim());
+function emailApiKey() {
+  return process.env.COACH_EMAIL_RESEND_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim();
 }
 
-export async function email(to: string, subject: string, text: string) {
+export function emailReady() {
+  return Boolean(emailApiKey() && process.env.COACH_EMAIL_FROM?.trim());
+}
+
+export class EmailDeliveryError extends Problem {
+  constructor(readonly providerStatus?: number) {
+    super('Email could not be confirmed. Try again in a minute.', 503);
+  }
+}
+
+export async function email(to: string, subject: string, text: string, idempotencyKey?: string) {
   if (!emailReady()) throw new Problem('Coach email is unavailable.', 503);
+  let providerStatus: number | undefined;
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: 'Bearer ' + emailApiKey(),
+        'Content-Type': 'application/json',
+        ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
+      },
       body: JSON.stringify({ from: process.env.COACH_EMAIL_FROM, to: [to], subject, text }),
       signal: AbortSignal.timeout(10000),
       redirect: 'error',
     });
     if (response.ok && (await response.json()).id) return;
+    if (!response.ok) providerStatus = response.status;
   } catch {
     // Keep service responses and addresses out of error pages and logs.
   }
-  throw new Problem('Email could not be confirmed. Try again in a minute.', 503);
+  throw new EmailDeliveryError(providerStatus);
 }
 
 function slackKey() {
   return Buffer.from(process.env.SLACK_TOKEN_KEY || '', 'base64');
 }
 export function slackReady() {
-  return Boolean(
-    process.env.SLACK_CLIENT_ID && process.env.SLACK_CLIENT_SECRET && slackKey().length === 32,
-  );
+  return Boolean(process.env.SLACK_CLIENT_ID && process.env.SLACK_CLIENT_SECRET && slackKey().length === 32);
 }
 
 const redirect_uri = new URL('/coach/slack/callback', origin).href;

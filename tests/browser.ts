@@ -88,6 +88,9 @@ try {
       /form-action 'self' https:\/\/accounts\.google\.com;/,
     );
     const click = async (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await page.goto('/join?token=' + process.env.INVITE_TOKEN);
+    await page.getByRole('heading', { name: 'Join Stride' }).waitFor();
+    assert.equal(new URL(page.url()).search, '');
     await click('Continue with Google');
     await page.waitForURL('https://accounts.google.com/o/oauth2/v2/auth?*');
     const params = new URL(page.url()).searchParams;
@@ -99,6 +102,8 @@ try {
     const state = params.get('state');
     assert.ok(state);
     await page.goto(callback.pathname + '?state=' + encodeURIComponent(state) + '&code=test');
+    await page.waitForURL('**/activities#strava');
+    await page.goto('/');
     await page.getByLabel('Race name').fill(width === 390 ? 'Berlin Marathon' : 'Berlin');
     if (width === 390) {
       await page.getByText('Search unavailable.', { exact: false }).waitFor();
@@ -234,12 +239,18 @@ try {
               .getByText('Review my mileage and adjust my next workout if needed.', { exact: false })
               .first()
               .waitFor();
-            assert.equal(await page.locator('[name=aiConsent]').count(), 0);
+            assert.equal(await page.locator('[name=chatContext], form[action="/coach/consent"]').count(), 0);
             process.env.STRAVA_AI_PROVIDERS = 'anthropic,gemini';
             await page.reload();
-            await click('How’s my training going?');
+            await page.getByText('Allow AI replies?').waitFor();
+            assert.equal(await page.getByLabel('Reply type').count(), 0);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            if (process.env.PREVIEW_DIR)
+              await page.locator('#chat').screenshot({ path: process.env.PREVIEW_DIR + '/consent.png' });
+            await click('Enable AI replies');
+            await page.getByText('AI replies · On').waitFor();
+            await page.reload();
             assert.equal(aiCalls.length, 0);
-            await page.getByLabel('Reply type').selectOption({ label: 'AI reply with Strava summary' });
             await click('Review mileage and next workout');
             await page.getByText('Your Strava run counts', { exact: false }).first().waitFor();
             assert.equal(aiCalls.length, 1);
@@ -247,10 +258,15 @@ try {
             await page
               .getByLabel('Ask about progress', { exact: false })
               .fill('How does my Strava mileage compare?');
-            await page.getByLabel('Reply type').selectOption({ label: 'AI reply with Strava summary' });
             await click('Ask coach');
             assert.equal(aiCalls.length, 2);
             assert.equal(aiCalls[1].history.length, 1);
+            await page.getByText('AI replies · On').click();
+            await click('Turn off AI replies');
+            await page.getByText('AI replies · Off').waitFor();
+            await click('How’s my training going?');
+            await page.getByText('AI replies · Off').waitFor();
+            assert.equal(aiCalls.length, 2);
             await page.goto('/activities');
           }
         } finally {
@@ -280,6 +296,48 @@ try {
     await click('Connect Slack');
     await page.waitForURL('https://slack.com/oauth/v2/authorize?*');
     await page.goto('/community');
+    const myTotals = page.getByRole('table', { name: 'Your totals' });
+    assert.deepEqual(await myTotals.getByRole('cell').allTextContents(), [
+      '2',
+      '3',
+      '10.7 km',
+      '18.9 km',
+      '00:55:00',
+      '01:26:40',
+      '5:08 /km',
+      '4:35 /km',
+    ]);
+    assert.equal(await page.locator('#members, a[href="#members"]').count(), 0);
+    const period = page.getByLabel('Date range', { exact: true });
+    for (const label of ['This week', 'This month', 'This year']) {
+      await period.selectOption({ label });
+      await myTotals.getByRole('columnheader', { name: label }).waitFor();
+    }
+    await period.selectOption('custom');
+    const oldRun = add(today('Europe/Berlin'), -60);
+    const from = page.locator('#totals-picker [name=from]');
+    const to = page.locator('#totals-picker [name=to]');
+    await from.fill(oldRun);
+    await to.fill(oldRun);
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/community?range=year')),
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+    ]);
+    assert.equal(await from.inputValue(), oldRun);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await myTotals.getByRole('cell', { name: '8.2 km' }).waitFor();
+    await page.reload();
+    assert.equal(await period.inputValue(), 'custom');
+    assert.equal(await to.inputValue(), oldRun);
+    assert.deepEqual((await myTotals.getByRole('cell').allTextContents()).slice(0, 4), [
+      '1',
+      '3',
+      '8.2 km',
+      '18.9 km',
+    ]);
+    if (process.env.PREVIEW_DIR)
+      await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'custom.png' });
     await page.locator('.tracker-entry').first().getByText('4.5 km').waitFor();
     if (width === 390) {
       await page.getByRole('link', { name: 'Run sync' }).click();
@@ -292,6 +350,25 @@ try {
       await page.getByText('Slack sync is off for everyone.').waitFor();
       await page.reload();
       assert.equal(await slack.getAttribute('aria-checked'), 'false');
+      const beforeEmail = globalThis.fetch;
+      let emailRequests = 0;
+      try {
+        globalThis.fetch = async (url, options) => {
+          assert.equal(url, 'https://api.resend.com/emails');
+          assert.deepEqual(JSON.parse(String(options?.body)).to, ['recipient@example.com']);
+          emailRequests++;
+          return Response.json({ id: 'test-email' });
+        };
+        await page.getByLabel('Recipient email').fill('recipient@example.com');
+        await click('Send test email');
+        await page.getByText('Resend accepted the test email.', { exact: false }).waitFor();
+        assert.equal(await slack.getAttribute('aria-checked'), 'false');
+        assert.equal(emailRequests, 1);
+        await page.reload();
+        assert.equal(emailRequests, 1);
+      } finally {
+        globalThis.fetch = beforeEmail;
+      }
       const cutoff = page.getByLabel('Post activities after');
       await cutoff.fill('2028-02-29');
       await click('Save date');
@@ -308,7 +385,8 @@ try {
       await page.getByText('Slack date filter cleared.').waitFor();
       assert.equal(await cutoff.inputValue(), '');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await page.getByRole('link', { name: 'Run tracker', exact: true }).click();
+      assert.equal(await page.getByRole('link', { name: 'Run tracker', exact: true }).count(), 0);
+      await page.getByRole('link', { name: 'Runners', exact: true }).click();
     }
     await page.getByLabel('Show my race', { exact: false }).check();
     await page.getByLabel('Share my published', { exact: false }).check();
@@ -341,26 +419,31 @@ try {
   for (const width of [1280, 390, 320]) {
     await a.setViewportSize({ width, height: 900 });
     await a.getByRole('link', { name: 'Admin', exact: true }).click();
-    await a.getByRole('heading', { name: 'Settings' }).waitFor();
-    assert.equal(await adminNav.locator('[aria-current]').innerText(), 'Settings');
+    await a.getByRole('heading', { name: 'Run sync' }).waitFor();
+    assert.deepEqual(await adminNav.getByRole('link').allTextContents(), [
+      'Run sync',
+      'AI coaching',
+      'Training plans',
+    ]);
+    assert.equal(await adminNav.locator('[aria-current]').innerText(), 'Run sync');
+    const inviteLink = await a.locator('#invite-link').getAttribute('href');
+    assert.equal(new URL(inviteLink!).searchParams.get('token'), process.env.INVITE_TOKEN);
     assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
     if (process.env.PREVIEW_DIR)
       await a.screenshot({ path: process.env.PREVIEW_DIR + '/' + width + 'admin.png' });
-    await a.getByRole('link', { name: 'Run sync', exact: true }).click();
     await a.getByRole('switch', { name: 'Slack sync' }).waitFor();
     await a.getByLabel('Post activities after').waitFor();
-    await a.getByRole('link', { name: /Settings/ }).click();
     await adminNav.getByRole('link', { name: 'Training plans' }).click();
     await a.getByRole('heading', { name: 'Training plans' }).waitFor();
     assert.equal(await adminNav.locator('[aria-current]').innerText(), 'Training plans');
-    await adminNav.getByRole('link', { name: 'Settings' }).click();
+    await adminNav.getByRole('link', { name: 'Run sync' }).click();
   }
   await a.getByRole('link', { name: 'AI coaching' }).click();
   assert.ok(await a.evaluate('document.documentElement.scrollWidth <= innerWidth'));
   await a.getByLabel('Model', { exact: true }).selectOption('claude-haiku-5-5');
   await a.getByRole('button', { name: 'Save model' }).click();
   await a.getByRole('status').waitFor();
-  await a.getByRole('link', { name: /Settings/ }).click();
+  assert.equal(await adminNav.locator('[aria-current]').innerText(), 'AI coaching');
   await adminNav.getByRole('link', { name: 'Training plans' }).click();
   const planRow = a.locator('#plan-steady-5000');
   await planRow.getByRole('button', { name: /Disable/ }).click();
@@ -471,11 +554,20 @@ try {
   await unsaved.close();
   await a.setViewportSize({ width: 390, height: 900 });
   await b.goto('/coach');
-  assert.equal(await b.getByLabel('Reply type').inputValue(), '');
+  await b.getByText('Allow AI replies?').waitFor();
+  assert.equal(await b.getByLabel('Reply type').count(), 0);
+  await b.getByRole('button', { name: 'Keep questions local' }).click();
+  await b.reload();
+  await b.getByText('AI replies · Off').waitFor();
   assert.doesNotMatch(await b.content(), /anthropic|claude|haiku|gemini/i);
   await b.goto('/community');
   await a.goto('/community');
-  await a.locator('details').filter({ hasText: 'Runner 2' }).getByText('Follow milestones').click();
+  await a.getByText('Shared races', { exact: true }).click();
+  await a
+    .locator('#shared-races details')
+    .filter({ hasText: 'Runner 2' })
+    .getByText('Follow milestones')
+    .click();
   await b.getByText('Publish to followers').click();
   await a.goto('/');
   await a.getByText('Completed a training week', { exact: false }).waitFor();

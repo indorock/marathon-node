@@ -2,10 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { rows } from '../db/pg';
-import { Problem } from '../lib/auth';
+import { Problem, inviteUrl } from '../lib/auth';
+import { email, emailReady, EmailDeliveryError } from '../lib/coachChannels';
 import { trackerConfig } from '../lib/tracker/config';
 import { settings, syncStatus, leaders, sharedRows, slackEnabled } from '../lib/tracker/data';
-import { mapOrigin, recap } from '../lib/tracker/slack';
+import { mapOrigin, recap, recapPreview } from '../lib/tracker/slack';
 import { deliver, poll } from '../lib/tracker/poller';
 import { renderRoutePng } from '../lib/tracker/map';
 
@@ -42,32 +43,37 @@ hooks.get('/api/map/:key.png', async (req, res) => {
 export const trackerAdmin = Router();
 trackerAdmin.get('/', async (req, res) => {
   const config = await settings();
-  const { week, ranking } = await leaders(true, true);
+  const weekly = await leaders(true, true);
   const [counts] = await rows(`SELECT count(*) FILTER(WHERE sent AND athlete IS NOT NULL)::int AS posted,
     count(*) FILTER(WHERE sent AND athlete IS NOT NULL AND claimed>=now()-interval '7 days')::int AS recent,
     count(*) FILTER(WHERE NOT sent)::int AS uncertain FROM tracker_deliveries`);
   const [connections] = await rows(
     `SELECT count(*)::int AS total,count(*) FILTER(WHERE problem IS NOT NULL)::int AS failed FROM connections`,
   );
-  const { notice } = req.session;
+  const { notice, emailTest } = req.session;
+  delete req.session.emailTest;
   delete req.session.notice;
   res.render('admin-tracker', {
     config,
     notice,
+    emailTest,
+    emailFrom: emailReady() ? process.env.COACH_EMAIL_FROM : undefined,
     counts,
     connections,
     slack: !!process.env.SLACK_BOT_TOKEN,
     publicMaps: Boolean(mapOrigin()),
     status: syncStatus(config),
+    inviteUrl: inviteUrl(),
     restricted: !!process.env.MEMBER_GOOGLE_SUBS?.trim(),
     testChannel: config.testChannel,
     requestId: randomUUID(),
-    preview: recap(week, ranking).text,
+    preview: recapPreview(weekly),
   });
 });
 declare module 'express-session' {
   interface SessionData {
     notice?: string;
+    emailTest?: { ok: boolean; message: string };
   }
 }
 // Browsers can follow the redirect as soon as its headers arrive, before
@@ -76,7 +82,7 @@ async function returnToTracker(req: Request, res: Response) {
   await new Promise<void>((resolve, reject) =>
     req.session.save((error) => (error ? reject(error) : resolve())),
   );
-  res.redirect(303, '/admin/tracker');
+  res.redirect(303, req.session.emailTest ? '/admin/tracker#test-email' : '/admin/tracker');
 }
 trackerAdmin.post('/slack', async (req, res) => {
   const enabled = z.enum(['on', 'off']).parse(req.body.enabled) === 'on';
@@ -98,15 +104,50 @@ trackerAdmin.post('/slack/date', async (req, res) => {
     : 'Slack date filter cleared.';
   await returnToTracker(req, res);
 });
+trackerAdmin.post('/test-email', async (req, res) => {
+  if (!emailReady()) throw new Problem('Configure Resend and a sender before testing email.', 503);
+  const recipient = z.string().trim().max(254).pipe(z.email()).parse(req.body.email);
+  const requestId = z.uuid().parse(req.body.requestId);
+  try {
+    await email(
+      recipient,
+      'Stride · Test email',
+      'This test email was requested by a Stride administrator. Receiving it confirms that Coach emails can reach this inbox. No notification preferences have changed.',
+      'stride-test-email/' + requestId,
+    );
+    req.session.emailTest = {
+      ok: true,
+      message: 'Resend accepted the test email. Check your inbox and spam folder.',
+    };
+  } catch (error) {
+    if (!(error instanceof EmailDeliveryError)) throw error;
+    const hints: Record<number, string> = {
+      401: 'Check the Resend API key.',
+      403: 'Check the sender domain, API permissions and recipient restrictions in Resend.',
+      422: 'Check the sender and recipient addresses.',
+      429: 'Wait a minute before trying again.',
+    };
+    const status = error.providerStatus;
+    req.session.emailTest = {
+      ok: false,
+      message: status
+        ? 'Resend returned HTTP ' +
+          status +
+          '. ' +
+          (hints[status] ?? 'Check the Resend logs before retrying.')
+        : 'Stride could not confirm the send. Check the Resend logs before retrying.',
+    };
+  }
+  await returnToTracker(req, res);
+});
 trackerAdmin.post('/test', async (req, res) => {
   if (!(await slackEnabled())) throw new Problem('Slack sync is off.', 409);
   const { testChannel: channel, channel: destination } = trackerConfig();
   if (!process.env.SLACK_BOT_TOKEN || !channel || destination === channel)
     throw new Problem('Configure a separate Slack test channel.', 409);
   const key = 'test-' + z.uuid().parse(req.body.requestId);
-  const { week } = await leaders();
-  const message = recap(week, [{ name: 'Sample runner', meters: 12500, runs: 2 }]);
-  message.text = 'Test · ' + message.text;
+  const { start, end } = await leaders(true, true);
+  const message = recap({ start, end, ranking: [{ name: 'Sample runner', meters: 12500, runs: 2 }] });
   const sent = await deliver(channel, key, null, message).catch(() => {
     throw new Problem('Could not confirm delivery. Check the test channel.', 502);
   });

@@ -1,5 +1,5 @@
 <%- include('head') %>
-<div class="row"><a href="/admin/settings">← Settings</a><a href="/community">Run tracker</a></div>
+<%- include('admin-nav',{page:'tracker'}) %>
 <div class="plan-heading"><h1>Run sync</h1></div>
 <% if(notice){ %><p role="status"><%= notice %></p><% } %>
 <section>
@@ -15,7 +15,7 @@
   <p id="slack-sync-help">Controls Slack activity posts, route maps, weekly recaps, test messages and Coach DMs for everyone. Strava imports, the run tracker and email continue when Slack is off.</p>
   <form method="post" action="/admin/tracker/slack/date">
     <%- include('csrf') %>
-    <div class="slack-date">
+    <div class="admin-fields">
       <label>Post activities after
         <input type="date" name="after" value="<%= config.post_after %>" min="0001-01-01" max="9999-12-31" required aria-describedby="slack-date-help">
       </label>
@@ -56,15 +56,50 @@
 </section>
 <section><h2>Weekly Slack preview</h2>
 <p>With Slack sync on, automatic polling posts the previous week’s top ten once after Monday 09:00 in Berlin when there are shared runs.</p>
-<p class="recap"><%= preview %></p>
+<div class="recap">
+  <h3><%= preview.title %></h3>
+  <small><strong>Window:</strong> <%= preview.period %></small>
+  <% if(preview.runners.length){ %>
+    <ol><% for(const r of preview.runners){ %>
+      <li><%= r.name %><%= r.medal?' '+r.medal:'' %><%= r.stats %></li>
+    <% } %></ol>
+  <% }else{ %><p><%= preview.emptyWindow %></p><% } %>
+</div>
 <% if(config.slack_enabled&&slack&&testChannel&&testChannel!==config.channel){ %>
 <form method="post" action="/admin/tracker/test"><%- include('csrf') %>
 <input type="hidden" name="requestId" value="<%= requestId %>">
 <button class="quiet">Send sample recap to <%= testChannel %></button>
 <small>Uses a fictional runner.</small></form>
 <% } %></section>
+<section id="test-email">
+  <h2>Test email</h2>
+  <% if(emailTest){ %><p role="<%= emailTest.ok?'status':'alert' %>"><%= emailTest.message %></p><% } %>
+  <% if(emailFrom){ %>
+    <p>Send a test through Resend from <strong><%= emailFrom %></strong> using the same settings as Coach.</p>
+  <% }else{ %>
+    <p>Set <code>COACH_EMAIL_RESEND_API_KEY</code> and <code>COACH_EMAIL_FROM</code> in the server environment and restart Stride to enable email.</p>
+  <% } %>
+  <form method="post" action="/admin/tracker/test-email">
+    <%- include('csrf') %>
+    <input type="hidden" name="requestId" value="<%= requestId %>">
+    <div class="admin-fields">
+      <label>Recipient email
+        <input type="email" name="email" required maxlength="254" autocomplete="email" <%= emailFrom?'':'disabled' %>>
+      </label>
+      <button <%= emailFrom?'':'disabled' %>>Send test email</button>
+    </div>
+    <small>This sends one message without subscribing the recipient or sharing training data.</small>
+  </form>
+</section>
 <section><h2>Invite runners</h2>
-<% if(!restricted){ %><p role="alert">Anyone who can sign in with Google can see this community. Restrict Google access or set MEMBER_GOOGLE_SUBS before sharing this link.</p><% } %>
-<p>Each runner signs in to Stride and connects their own Strava account.</p>
-<div class="row"><a href="/join" id="invite-link">Open invitation</a><button type="button" class="quiet" id="copy-invite">Copy link</button></div>
+<% if(inviteUrl){ %>
+<p>Share this link privately. Anyone with it can create a Stride account using Google<%= restricted?' if their Google account is on the member list':'' %>. Existing members can sign in directly.</p>
+<% if(['localhost','127.0.0.1','[::1]'].includes(new URL(inviteUrl).hostname)){ %>
+<p role="status">This link only works on this computer. Set <code>APP_URL</code> to Stride’s public HTTPS address before inviting coworkers.</p>
+<% } %>
+<div class="row"><a href="<%= inviteUrl %>" id="invite-link">Open invitation</a><button type="button" class="quiet" id="copy-invite">Copy invite link</button></div>
+<small>Change <code>INVITE_TOKEN</code> and restart the web app to revoke this link.</small>
+<% }else{ %>
+<p>New registrations are closed. Set <code>INVITE_TOKEN</code> and restart the web app to enable invitations.</p>
+<% } %>
 </section></main></body></html>

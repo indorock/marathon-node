@@ -321,6 +321,9 @@ if (filterDistance) {
   filterDistance.onchange();
 }
 
+// The invite is already bound to this session. Keep the token out of browser history.
+if (location.pathname === '/join' && location.search) history.replaceState(null, '', '/join');
+
 document.querySelector('#copy-invite')?.addEventListener('click', async (event) => {
   const button = event.currentTarget;
   const url = document.querySelector('#invite-link').href;
@@ -332,7 +335,24 @@ document.querySelector('#copy-invite')?.addEventListener('click', async (event) 
   }
 });
 
-// Refresh the read-only tracker panels without disturbing sharing forms or the directory.
+const totalsPicker = document.querySelector('#totals-picker');
+if (totalsPicker) {
+  const { range, from, to } = totalsPicker.elements;
+  function showDates() {
+    const custom = range.value === 'custom';
+    totalsPicker.querySelector('.totals-dates').hidden = !custom;
+    from.disabled = to.disabled = !custom;
+    to.min = from.value;
+  }
+  showDates();
+  from.addEventListener('input', showDates);
+  range.addEventListener('change', () => {
+    showDates();
+    if (range.value !== 'custom') totalsPicker.requestSubmit();
+  });
+}
+
+// Keep unfinished date selections and sharing forms intact during refreshes.
 if (document.querySelector('.tracker-dashboard')) {
   let refreshing = false;
   async function refreshTracker() {
@@ -342,7 +362,7 @@ if (document.querySelector('.tracker-dashboard')) {
       const response = await fetch(location.href);
       if (!response.ok || response.redirected) return;
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-      for (const selector of ['.tracker-stats', '#recent', '#ranking']) {
+      for (const selector of ['#totals-results', '#recent', '#ranking']) {
         const panel = document.querySelector(selector);
         const update = page.querySelector(selector);
         if (panel && update && !panel.contains(document.activeElement) && !panel.isEqualNode(update))

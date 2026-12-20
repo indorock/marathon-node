@@ -1,13 +1,25 @@
 <%- include('head') %>
 <section class="hero">
   <div>
+    <% if(joining){ %>
+    <h1>Join <span>Stride</span></h1>
+    <% if(locals.signedIn){ %><p>You’re already signed in. <a href="/">Return to Stride</a></p>
+    <% }else{ %>
+    <p>You’re invited to run with your coworkers. Continue with Google to join, then connect Strava or log a run yourself.</p>
+    <% } %>
+    <% }else{ %>
     <h1>Stride <span>to race day</span></h1>
     <p>Pick a race and a finish time. Follow your weekly plan and work with your coach to adjust it as you train.</p>
+    <p>New to Stride? Open the invitation link from your administrator to create an account.</p>
+    <% } %>
     <p><small>Members can see each other’s display names and shared runs. <a href="/privacy">Privacy</a></small></p>
+    <% if(!locals.signedIn){ %>
     <form action="/auth/google" method="post">
       <%- include('csrf') %>
+      <% if(joining){ %><input type="hidden" name="joining" value="yes"><% } %>
       <button>Continue with Google <%- include('icon',{name:'arrow'}) %></button>
     </form>
+    <% } %>
   </div>
   <div class="poster" aria-hidden="true">
     <img class="skyline" src="/images/berlin-skyline.svg" alt="">

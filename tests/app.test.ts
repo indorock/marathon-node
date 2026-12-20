@@ -21,7 +21,8 @@ async function post(agent: Agent, path: string, data: Record<string, unknown> = 
     .expect(status);
 }
 async function login(agent: Agent, code: string) {
-  const result = await post(agent, '/auth/google');
+  await agent.get('/join').query({ token: process.env.INVITE_TOKEN }).expect(200);
+  const result = await post(agent, '/auth/google', { joining: 'yes' });
   const state = result.headers.location.split('/').pop();
   return agent.get('/auth/google/callback').query({ state, code }).expect(303);
 }
@@ -48,6 +49,44 @@ test('sessions, CSRF, account isolation and logout', async () => {
   await request(app).get('/').set('Cookie', cookie).expect(303);
   await login(a, 'Alex');
   await a.get('/').expect(/East/);
+  assert.equal((await rows('SELECT id FROM athletes')).length, 2);
+});
+test('only an invitation from the same session can create an account, and rotation revokes it', async (t) => {
+  const agent = request.agent(app);
+  const original = process.env.INVITE_TOKEN!;
+  t.after(() => {
+    process.env.INVITE_TOKEN = original;
+  });
+  async function callback(agent: Agent, location: string, code: string, status: number) {
+    await agent
+      .get('/auth/google/callback')
+      .query({ state: location.split('/').pop(), code })
+      .expect(status);
+  }
+  await agent.get('/join').expect(403);
+  await agent.get('/join?token=wrong').expect(403);
+  await agent
+    .get('/join')
+    .query({ token: [original, original] })
+    .expect(403);
+  await post(agent, '/auth/google', { joining: 'yes', token: original }, 403);
+  const direct = await post(agent, '/auth/google');
+  await callback(agent, direct.headers.location, 'Not invited', 403);
+  const page = await agent.get('/join').query({ token: original }).expect(200);
+  assert.ok(!page.text.includes(original));
+  await post(request.agent(app), '/auth/google', { joining: 'yes' }, 403);
+  const started = await post(agent, '/auth/google', { joining: 'yes' });
+  assert.ok(!started.headers.location.includes(original));
+  process.env.INVITE_TOKEN = 'changed';
+  await callback(agent, started.headers.location, 'Revoked', 403);
+  delete process.env.INVITE_TOKEN;
+  await agent.get('/join?token=').expect(403);
+  await agent.get('/join').query({ token: original }).expect(403);
+  const noToken = await post(agent, '/auth/google');
+  await callback(agent, noToken.headers.location, 'No token', 403);
+  const returning = await post(agent, '/auth/google');
+  await callback(agent, returning.headers.location, 'Alex', 303);
+  await agent.get('/').expect(/East/);
   assert.equal((await rows('SELECT id FROM athletes')).length, 2);
 });
 const { today, add, buildPlan, measures, active, schedule } = await import('../lib/plan');
@@ -231,7 +270,16 @@ test('Strava state, encrypted refresh, duplicates, edits, rate limits, deletions
   await post(a, '/strava/disconnect');
   assert.equal((await rows('SELECT * FROM connections')).length, 0);
 });
-const { coachConsent } = await import('../lib/aiCoach');
+async function enableChat(agent: Agent) {
+  const page = await agent.get('/coach').expect(200);
+  const choice = page.text.match(/name="choice" value="([a-f0-9]{64})"/)?.[1];
+  assert.ok(choice);
+  await post(agent, '/coach/consent', { choice });
+  const enabled = await agent.get('/coach').expect(/AI replies · On/);
+  const token = enabled.text.match(/name="chatContext" value="([^"]+)"/)?.[1];
+  assert.equal(token, choice);
+  return choice;
+}
 const { feasibility } = await import('../lib/coach');
 test('goal evidence excludes easy runs, detects implausible targets', async () => {
   const g = await active(1);
@@ -305,7 +353,7 @@ test('reciprocal private discovery, controlled publication, pagination, removal 
   const update = { ...two, action: 'publish', milestone: 'Started tapering' };
   await post(b, '/community', update, 403);
   await post(a, '/community', { ...one, ...visible });
-  await a.get('/community').expect(/All runners/);
+  await a.get('/community').expect((r) => assert.doesNotMatch(r.text, /All runners|#members|Shared races/));
   await post(b, '/community', { ...two, ...visible });
   await a.get('/community').expect(/BMW Berlin/);
   await b.get('/community').expect(/A &lt;Runner&gt;/);
@@ -585,8 +633,6 @@ test('consented Strava summaries guide AI proposals with provider and connection
            ($1,'excluded',$2,9700,2500,'Run',null,true,true)`,
     [uid, now],
   );
-  const claude = 'claude-sonnet-5-5',
-    gemini = 'gemini-3.8-flash';
   process.env.STRAVA_COMPARISON_AGREEMENT = 'approved';
   process.env.ANTHROPIC_API_KEY = 'fixture-claude';
   process.env.GEMINI_API_KEY = 'fixture-gemini';
@@ -615,12 +661,13 @@ test('consented Strava summaries guide AI proposals with provider and connection
         : { stop_reason: 'end_turn', content: [{ type: 'text', text }] },
     );
   });
-  const ask = (aiModel: string, stravaContext?: string, question = 'Review my Strava mileage') =>
-    post(athlete, '/coach', { question, aiConsent: coachConsent(uid, aiModel), stravaContext });
+  const ask = (chatContext: string, stravaContext?: string, question = 'Review my Strava mileage') =>
+    post(athlete, '/coach', { question, chatContext, stravaContext });
   const getContext = async () =>
     (await athlete.get('/coach').expect(200)).text.match(/name="stravaContext" value="([^"]+)"/)?.[1];
   assert.equal(await getContext(), undefined);
   process.env.STRAVA_AI_PROVIDERS = 'anthropic';
+  const claude = await enableChat(athlete);
   const scope = await getContext();
   assert.ok(scope);
   await ask(claude);
@@ -661,11 +708,13 @@ test('consented Strava summaries guide AI proposals with provider and connection
   await ask(claude, scope, 'What changed?');
   assert.equal(calls[1].input.history.length, 1);
   delete process.env.ANTHROPIC_API_KEY;
-  await ask(gemini, scope);
+  await ask(claude, scope);
   assert.equal(calls.length, 2);
   process.env.STRAVA_AI_PROVIDERS = 'anthropic,gemini';
   await ask(claude, scope);
   assert.equal(calls.length, 2);
+  await post(athlete, '/coach/consent', { choice: claude }, 409);
+  const gemini = await enableChat(athlete);
   await ask(gemini, scope);
   assert.equal(calls[2].google, true);
   assert.deepEqual(calls[2].input.history, []);
@@ -673,17 +722,22 @@ test('consented Strava summaries guide AI proposals with provider and connection
   await post(athlete, '/strava/comparison', { comparison: 'no' });
   await ask(gemini, scope, 'Stale request');
   assert.equal(calls.length, 3);
-  await ask(gemini, undefined, 'Ordinary request');
+  const manual = await enableChat(athlete);
+  await ask(manual, undefined, 'Ordinary request');
   assert.deepEqual(calls[3].input.history, []);
   assert.equal(calls[3].input.weeks[0].strava, undefined);
   assert.deepEqual(calls[3].input.runs, []);
   await athlete.get('/coach').expect(/Turn on plan comparison/);
   await post(athlete, '/strava/comparison', { comparison: 'yes' });
+  await post(athlete, '/coach/consent', { choice: gemini }, 409);
+  const newConsent = await enableChat(athlete);
   const renewed = await getContext();
   assert.notEqual(renewed, scope);
   await ask(gemini, renewed);
+  assert.equal(calls.length, 4);
+  await ask(newConsent, renewed);
   assert.deepEqual(calls[4].input.history, []);
-  await ask(gemini, renewed, 'I am injured');
+  await ask(newConsent, renewed, 'I am injured');
   assert.equal(calls.length, 5);
   await pool.query('DELETE FROM connections WHERE athlete=$1', [uid]);
 });
@@ -730,11 +784,12 @@ test('Coach includes full personal history, keeps targets separate and rejects f
     const text = JSON.stringify({ answer: 'No runs have been recorded.', intent: 'discuss' });
     return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
   });
+  const chatContext = await enableChat(agent);
   const page = await agent.get('/coach').expect(/3 runs in your training log/);
   const stravaContext = page.text.match(/name="stravaContext" value="([^"]+)"/)![1];
   await post(agent, '/coach', {
     preset: 'progress',
-    aiConsent: coachConsent(uid, 'claude-sonnet-5-5'),
+    chatContext,
     stravaContext,
   });
   assert.equal(input.recordedRunCount, 3);
@@ -812,13 +867,25 @@ test('Gemini follow-ups, private scope, model intent, outage fallback and safety
   const goal = await active(1);
   await post(a, '/coach', { question: 'Local question' });
   assert.equal(sent.length, 0);
+  const prompt = await a.get('/coach').expect(/Allow AI replies/);
+  assert.doesNotMatch(prompt.text, /18 or older|Reply type|name="aiConsent"|name="chatContext"/);
+  const offered = prompt.text.match(/name="choice" value="([a-f0-9]{64})"/)![1];
+  await a.post('/coach/consent').send({ choice: offered }).expect(403);
+  await post(b, '/coach/consent', { choice: offered }, 409);
+  await post(a, '/coach', { question: 'Unconfirmed question', chatContext: offered });
+  await post(a, '/coach/consent', { choice: 'off' });
   await a
     .get('/coach')
-    .expect(/<select name="aiConsent"/)
-    .expect((r) => assert.doesNotMatch(r.text, /18 or older|type="checkbox" name="aiConsent"/));
+    .expect(/AI replies · Off/)
+    .expect((r) => assert.doesNotMatch(r.text, /Allow AI replies/));
+  const chatContext = await enableChat(a);
+  await post(a, '/logout');
+  await login(a, 'Alex');
+  await a.get('/coach').expect(/AI replies · On/);
+  assert.equal(sent.length, 0);
   await post(a, '/coach', {
     question: 'Could we dial it back a little?',
-    aiConsent: coachConsent(1, 'gemini-3.8-flash'),
+    chatContext,
   });
   await a.get('/coach').expect(/A shorter outing/);
   assert.equal((await active(1)).version, goal.version);
@@ -828,17 +895,21 @@ test('Gemini follow-ups, private scope, model intent, outage fallback and safety
   );
   await post(a, '/coach', {
     question: 'What is the benefit?',
-    aiConsent: coachConsent(1, 'gemini-3.8-flash'),
+    chatContext,
   });
   assert.equal(sent[1].data.history.length, 1);
   await post(b, '/coach', {
     question: 'Is my goal realistic?',
-    aiConsent: coachConsent(2, 'gemini-3.8-flash'),
+    chatContext: await enableChat(b),
   });
   assert.equal(sent[2].data.history.length, 0);
   await b.get('/coach').expect(/Using local guidance/);
-  await post(a, '/coach', { question: 'I feel pain', aiConsent: coachConsent(1, 'gemini-3.8-flash') });
-  await post(a, '/coach', { question: 'Could I train?', aiConsent: coachConsent(1, 'gemini-3.8-flash') });
+  await post(a, '/coach', { question: 'I feel pain', chatContext });
+  await post(a, '/coach', { question: 'Could I train?', chatContext });
+  const oldToken = (await b.get('/coach')).text.match(/name="chatContext" value="([^"]+)"/)![1];
+  await post(b, '/coach/consent', { choice: 'off' });
+  await post(b, '/coach', { question: 'Revoked', chatContext: oldToken });
+  await b.get('/coach').expect(/AI replies · Off/);
   await a.get('/coach').expect(/Pause running/);
   assert.equal(sent.length, 3);
   delete process.env.GEMINI_API_KEY;
@@ -857,10 +928,11 @@ test('admin allowlist, CSRF, model validation, key secrecy and selection persist
   process.env.GEMINI_API_KEY = 'fixture-google-secret';
   await post(a, '/admin/coach', { model: 'claude-unlisted' }, 400);
   await post(a, '/admin/coach', { model });
-  await a.get('/admin').expect(303).expect('Location', '/admin/settings');
+  await a.get('/admin').expect(303).expect('Location', '/admin/tracker');
+  await a.get('/admin/settings').expect(303).expect('Location', '/admin/tracker');
   await b.get('/admin/settings').expect(403);
   await a
-    .get('/admin/settings')
+    .get('/admin/tracker')
     .expect(200)
     .expect(/href="\/admin\/plans">Training plans/)
     .expect(/href="\/admin\/tracker"/)
@@ -900,16 +972,17 @@ test('Claude structured requests, isolated provider history, stale consent and l
     if (calls.length === 5) return new Response('', { status: 429 });
     return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
   });
-  const ask = (aiModel: string, question: string) =>
-    post(b, '/coach', { question, aiConsent: coachConsent(2, aiModel) });
+  const ask = (chatContext: string, question: string) => post(b, '/coach', { question, chatContext });
   await post(a, '/admin/coach', { model: gemini });
-  await ask(gemini, 'Gemini context');
+  const googleChat = await enableChat(b);
+  await ask(googleChat, 'Gemini context');
   await post(a, '/admin/coach', { model: claude });
-  await ask(gemini, 'Stale tab');
+  await ask(googleChat, 'Stale tab');
   await post(b, '/coach', { question: 'Local question' });
-  await post(a, '/coach', { question: 'Active injury remains local', aiConsent: coachConsent(1, claude) });
+  await post(a, '/coach', { question: 'Active injury remains local', chatContext: googleChat });
   assert.equal(calls.length, 1);
-  await ask(claude, 'Claude only');
+  const claudeChat = await enableChat(b);
+  await ask(claudeChat, 'Claude only');
   const first = calls[1];
   assert.equal(first.url, 'https://api.anthropic.com/v1/messages');
   assert.equal(first.headers['x-api-key'], 'fixture-anthropic-secret');
@@ -923,29 +996,29 @@ test('Claude structured requests, isolated provider history, stale consent and l
     JSON.stringify(first.body),
     /Gemini context|Stale tab|Local question|fixture-.*-secret/,
   );
-  await ask(claude, 'What next?');
+  await ask(claudeChat, 'What next?');
   assert.equal(JSON.parse(calls[2].body.messages[0].content).history[0].question, 'Claude only');
   await b
     .get('/coach')
     .expect(/Coach · /)
     .expect((r) => assert.doesNotMatch(r.text, /claude-sonnet-5-5/))
     .expect(/Review your recent sessions/);
-  await ask(claude, 'Invalid reply');
+  await ask(claudeChat, 'Invalid reply');
   await b
     .get('/coach')
     .expect(/Using local guidance/)
     .expect((r) => assert.doesNotMatch(r.text, /Untrusted/));
-  await ask(claude, 'Rate limited');
+  await ask(claudeChat, 'Rate limited');
   assert.equal(calls.length, 5);
   await post(a, '/admin/coach', { model: gemini });
-  await ask(gemini, 'Another Google question');
+  await ask(await enableChat(b), 'Another Google question');
   const googleInput = JSON.parse(calls[5].body.contents[0].parts[0].text);
   assert.deepEqual(
     googleInput.history.map((item: { question: string }) => item.question),
     ['Gemini context'],
   );
   await post(a, '/admin/coach', { model: 'local' });
-  await ask(claude, 'Local setting');
+  await ask(claudeChat, 'Local setting');
   await b.get('/coach').expect(/Local guidance active/);
   assert.equal(calls.length, 6);
   delete process.env.ADMIN_GOOGLE_SUBS;

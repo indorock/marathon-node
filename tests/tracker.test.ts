@@ -6,9 +6,9 @@ import { testDatabase } from './database';
 const { migrate, rows, finish } = await testDatabase();
 const { createApp } = await import('../server');
 const { trackerConfig } = await import('../lib/tracker/config');
-const { activityMessage, mapOrigin, postActivity } = await import('../lib/tracker/slack');
+const { activityMessage, mapOrigin, postActivity, recap } = await import('../lib/tracker/slack');
 const { poll } = await import('../lib/tracker/poller');
-const { leaders, summary } = await import('../lib/tracker/data');
+const { leaders, latest, personalTotals, totalsPeriods } = await import('../lib/tracker/data');
 const { today, add } = await import('../lib/plan');
 const app = createApp({
   url: (state) => '/mock/' + state,
@@ -26,7 +26,8 @@ async function post(agent: typeof a, path: string, data: Record<string, unknown>
     .expect(code);
 }
 async function login(agent: typeof a, code: string, status = 303) {
-  const result = await post(agent, '/auth/google');
+  await agent.get('/join').query({ token: process.env.INVITE_TOKEN }).expect(200);
+  const result = await post(agent, '/auth/google', { joining: 'yes' });
   return agent
     .get('/auth/google/callback')
     .query({ state: result.headers.location.split('/').pop(), code })
@@ -38,7 +39,6 @@ before(async () => {
   process.env.ADMIN_GOOGLE_SUBS = 'Pat';
   await login(a, 'Pat');
   await login(b, 'Lee');
-  await c.get('/join').expect(303);
   assert.equal((await login(c, 'Jo')).headers.location, '/activities#strava');
   await rows(`INSERT INTO races(name,day,distance) VALUES('Park 5K','2031-02-02',5000),('Coast marathon','2032-03-03',42195);
  INSERT INTO goals(athlete,race,target,discover) VALUES(1,1,1450,true),(2,2,16200,true)`);
@@ -58,7 +58,7 @@ test('all members can browse and share across distances, even without goals', as
     .expect(/Park 5K/);
   await a
     .get('/community')
-    .expect(/Jo/)
+    .expect((r) => assert.doesNotMatch(r.text, /\bJo\b|All runners|#members/))
     .expect(/Coast marathon/);
   await post(a, '/community', { goal: 1, other: 2, action: 'follow' });
   await b.get('/community').expect(/Follows you/);
@@ -72,13 +72,38 @@ test('all members can browse and share across distances, even without goals', as
     .expect(/41 m/)
     .expect((r) => assert.doesNotMatch(r.text, /Private entry/));
   await a.get('/').expect(/Canal &lt;loop&gt;/);
-  assert.equal((await summary()).total, 1);
+  assert.equal((await latest(21)).length, 1);
+  const own = { runs: 1, meters: 5000, seconds: 1500 };
+  const empty = { runs: 0, meters: 0, seconds: 0 };
+  assert.deepEqual(await personalTotals(1, now), { selected: empty, total: empty });
+  assert.deepEqual(await personalTotals(2, now), { selected: own, total: own });
+  assert.deepEqual(await personalTotals(3, now), { selected: own, total: own });
+  await a.get('/community?athlete=2').expect(/<th scope="row">Runs<\/th><td>0<\/td><td>0<\/td>/);
+  await c.get('/community').expect(/<th scope="row">Runs<\/th><td>1<\/td><td>1<\/td>/);
+  await c
+    .get('/community')
+    .query({ range: 'custom', from: now, to: now, page: 2 })
+    .expect(200)
+    .expect((r) =>
+      assert.ok(
+        r.text.includes('/community?page=1&amp;range=custom&amp;from=' + now + '&amp;to=' + now + '#recent'),
+      ),
+    );
+  for (const query of [
+    { range: 'other' },
+    { range: 'custom', from: '2024-02-30', to: now },
+    { range: 'custom', from: now },
+    { range: 'custom', from: now, to: add(now, -1) },
+    { range: 'custom', from: now, to: add(now, 2) },
+  ])
+    await c.get('/community').query(query).expect(400);
   await post(a, '/community/hide', { activity: 1 }, 404);
   await post(c, '/community/hide', { activity: 1 });
-  assert.equal((await summary()).total, 0);
+  assert.deepEqual(await personalTotals(3, now), { selected: own, total: own });
+  assert.equal((await latest(21)).length, 0);
   await post(a, '/activities/1', { ...run, action: 'save' }, 404);
   await post(c, '/activities/1', { ...run, action: 'save' });
-  assert.equal((await summary()).total, 0);
+  assert.equal((await latest(21)).length, 0);
   process.env.MEMBER_GOOGLE_SUBS = 'Pat, Lee';
   await c.get('/community').expect(403);
   await login(request.agent(app), 'Uninvited', 403);
@@ -137,6 +162,85 @@ test('only admins can save or clear a valid Slack activity cutoff, independently
   await a.get('/admin/tracker').expect(/name="after" value="2028-02-29"/);
   await post(a, path, { clear: 'yes' });
   await a.get('/admin/tracker').expect(/name="after" value=""/);
+});
+
+test('admins can preview an encoded invitation and close registration without losing access', async (t) => {
+  const saved = process.env.INVITE_TOKEN!;
+  t.after(() => {
+    process.env.INVITE_TOKEN = saved;
+  });
+  process.env.INVITE_TOKEN = 'fixture&token+with=symbols';
+  const page = await a.get('/admin/tracker').expect(200);
+  const link = new URL(page.text.match(/href="([^"]+)" id="invite-link"/)![1]);
+  assert.equal(link.pathname, '/join');
+  assert.equal(link.searchParams.get('token'), process.env.INVITE_TOKEN);
+  await a.get(link.pathname + link.search).expect(/already signed in/);
+  await request(app)
+    .get(link.pathname + link.search)
+    .expect(/Join <span>Stride/);
+  delete process.env.INVITE_TOKEN;
+  await a
+    .get('/admin/tracker')
+    .expect(/New registrations are closed/)
+    .expect((r) => assert.doesNotMatch(r.text, /id="invite-link"/));
+});
+
+test('Resend test is admin-only, checks configuration and sends only a fixed sample', async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    process.env = saved;
+  });
+  const path = '/admin/tracker/test-email';
+  const form = { email: ' test@example.com ', requestId: '30973cfc-1ead-4b9e-88ad-8d85c159492b' };
+  const requests: { url: string; headers: Headers; body: any }[] = [];
+  let status = 200;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    requests.push({ url, headers: new Headers(options.headers), body: JSON.parse(String(options.body)) });
+    if (!status) throw Error('private network detail');
+    return Response.json(status === 200 ? { id: 'sample' } : { message: 'private provider detail' }, {
+      status,
+    });
+  });
+  await a.get('/admin/tracker').expect(/<button disabled>Send test email/);
+  await post(a, path, form, 503);
+  process.env.COACH_EMAIL_RESEND_API_KEY = 'fixture-resend';
+  await post(a, path, form, 503);
+  process.env.COACH_EMAIL_FROM = 'Coach <coach@example.com>';
+  await post(b, path, form, 403);
+  await a.post(path).type('form').send(form).expect(403);
+  await post(a, path, { ...form, email: 'one@example.org,two@example.org' }, 400);
+  await post(a, path, { ...form, requestId: 'bad' }, 400);
+  assert.equal(requests.length, 0);
+  const sent = await post(a, path, { ...form, subject: 'replace me', text: 'replace me' });
+  assert.equal(sent.headers.location, '/admin/tracker#test-email');
+  assert.equal(requests.length, 1);
+  const { url, headers, body } = requests[0];
+  assert.equal(url, 'https://api.resend.com/emails');
+  assert.equal(headers.get('Authorization'), 'Bearer fixture-resend');
+  assert.equal(headers.get('Idempotency-Key'), 'stride-test-email/' + form.requestId);
+  assert.deepEqual(body.to, ['test@example.com']);
+  assert.equal(body.from, process.env.COACH_EMAIL_FROM);
+  assert.equal(body.subject, 'Stride · Test email');
+  assert.doesNotMatch(body.text, /replace me|fixture-resend|Park 5K/);
+  await a
+    .get('/admin/tracker')
+    .expect(/Resend accepted the test email/)
+    .expect((r) => assert.doesNotMatch(r.text, /fixture-resend|test@example.com/));
+  await a.get('/admin/tracker').expect((r) => assert.doesNotMatch(r.text, /Resend accepted/));
+  status = 403;
+  await post(a, path, form);
+  await a
+    .get('/admin/tracker')
+    .expect(/HTTP 403/)
+    .expect((r) => assert.doesNotMatch(r.text, /private provider detail|fixture-resend/));
+  status = 0;
+  await post(a, path, form);
+  await a
+    .get('/admin/tracker')
+    .expect(/could not confirm the send/)
+    .expect((r) => assert.doesNotMatch(r.text, /private network detail/));
+  assert.deepEqual(await rows('SELECT id FROM coach_channels'), []);
+  assert.deepEqual(await rows('SELECT athlete FROM coach_email_codes'), []);
 });
 
 test('admin settings, channel validation, pause, lock and deduplication', async (t) => {
@@ -215,7 +319,7 @@ test('admin settings, channel validation, pause, lock and deduplication', async 
   await post(a, '/admin/tracker/test', { requestId });
   await post(a, '/admin/tracker/test', { requestId });
   assert.equal(messages.length, 2);
-  assert.match(messages[1], /Sample runner/);
+  assert.match(messages[1], /Sample r\./);
   assert.match(messages[1], /Ctest/);
   await post(c, '/community/sharing', {});
 });
@@ -276,9 +380,9 @@ test('Strava authorization automatically enables the feed, rankings, Slack posts
   await b
     .get('/community')
     .expect((r) => assert.doesNotMatch(r.text, /name="share_public"|name="share_map"/));
-  assert.equal((await summary()).total, 3);
+  assert.equal((await latest(21)).length, 3);
   const weekly = await leaders(true, false, new Date(run.start_date));
-  assert.ok(weekly.ranking.some((r) => r.name === 'Lee' && r.meters === 7005));
+  assert.ok(weekly.ranking.some((r) => r.name === 'Lee' && r.meters === run.distance));
   assert.equal((await poll(2)).posted, 0);
   await a
     .get('/community')
@@ -293,7 +397,7 @@ test('Strava authorization automatically enables the feed, rankings, Slack posts
     .expect(200)
     .expect('Content-Type', /png/);
   process.env.STRAVA_RUNS_ONLY = 'true';
-  assert.equal((await summary()).total, 2);
+  assert.equal((await latest(21)).length, 2);
   await a.get('/community').expect((r) => assert.doesNotMatch(r.text, /Bike ride/));
   run.start_date = new Date(Date.now() - 75 * 60000).toISOString();
   run.name = 'Renamed cliff run';
@@ -358,6 +462,62 @@ test('Strava authorization automatically enables the feed, rankings, Slack posts
   await post(b, '/strava/disconnect');
 });
 
+test('weekly messages match the Strava-Sync header, window, numbered podium and fallback', () => {
+  const window = { start: new Date('2027-03-22T08:00:00Z'), end: new Date('2027-03-29T07:00:00Z') };
+  const period = '22 Mar 2027, 09:00–29 Mar 2027, 09:00 Europe/Berlin';
+  const ranking = ['Alex Brown', 'Sam', 'Pat', 'Jo'].map((name, i) => ({
+    name,
+    meters: 12500 - i * 1000,
+    runs: 4 - i,
+  }));
+  const { text, blocks } = recap({ ...window, ranking });
+  assert.equal(
+    text,
+    [
+      ':trophy: *Weekly running leaderboard*',
+      '_Window: ' + period + '_',
+      '1. Alex B. 🥇 — 12.50 km (4 runs)',
+      '2. Sam 🥈 — 11.50 km (3 runs)',
+      '3. Pat 🥉 — 10.50 km (2 runs)',
+      '4. Jo — 9.50 km (1 run)',
+    ].join('\n'),
+  );
+  assert.deepEqual(blocks.slice(0, 2), [
+    { type: 'header', text: { type: 'plain_text', text: 'Weekly running leaderboard' } },
+    { type: 'context', elements: [{ type: 'mrkdwn', text: '*Window:* ' + period }] },
+  ]);
+  const list = JSON.parse(JSON.stringify(blocks[2]));
+  assert.equal(list.type, 'rich_text');
+  assert.equal(list.elements[0].elements.length, 3);
+  assert.deepEqual(list.elements[0].elements[0], {
+    type: 'rich_text_section',
+    elements: [
+      { type: 'text', text: 'Alex B.' },
+      { type: 'text', text: ' ' },
+      { type: 'emoji', name: 'first_place_medal' },
+      { type: 'text', text: ' — 12.50 km (4 runs)' },
+    ],
+  });
+  assert.deepEqual(list.elements[1], {
+    type: 'rich_text_list',
+    style: 'ordered',
+    offset: 3,
+    elements: [
+      {
+        type: 'rich_text_section',
+        elements: [
+          { type: 'text', text: 'Jo' },
+          { type: 'text', text: ' — 9.50 km (1 run)' },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(recap({ ...window, ranking: [] }).blocks[2], {
+    type: 'section',
+    text: { type: 'mrkdwn', text: 'No runs were recorded in this window.' },
+  });
+});
+
 test('weekly recap respects Berlin DST, delivery claims and scheduler authentication', async (t) => {
   const spring = await leaders(true, true, new Date('2027-03-29T07:00:00Z'));
   assert.equal(spring.week, '2027-03-29');
@@ -374,7 +534,10 @@ test('weekly recap respects Berlin DST, delivery claims and scheduler authentica
   let count = 0;
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     count++;
-    assert.match(String(options.body), /Weekly running leaderboard/);
+    const sent = JSON.parse(String(options.body));
+    assert.equal(sent.blocks[0].type, 'header');
+    assert.match(sent.text, /^:trophy: \*Weekly running leaderboard\*\n_Window:/);
+    assert.equal(sent.mrkdwn, undefined);
     return Response.json({ ok: true });
   });
   await request(app).post('/api/scheduler/sync').expect(403);
@@ -605,4 +768,49 @@ test('Slack route PNG uploads stay inside one formatted post when the web app is
   assert.equal(short.blocks.length, 3);
   assert.match(short.text, /&lt;@U123&gt; &amp; test — 0.10 km \| 40s/);
   assert.doesNotMatch(short.text, /\/km|<@U123>/);
+});
+
+test('personal totals start at local calendar boundaries', () => {
+  const ranges = totalsPeriods('2025-01-01');
+  assert.equal(ranges.week.from, '2024-12-30');
+  assert.equal(ranges.month.from, '2025-01-01');
+  assert.equal(ranges.year.from, '2025-01-01');
+  assert.equal(totalsPeriods('2024-02-29').month.from, '2024-02-01');
+  assert.equal(totalsPeriods('2024-03-04').week.from, '2024-03-04');
+  assert.equal(totalsPeriods('2024-03-04').year.from, '2024-01-01');
+});
+
+test('personal totals include both endpoints and count each import once', async () => {
+  const [{ id }] = await rows("INSERT INTO athletes(name) VALUES('Totals') RETURNING id");
+  await rows("INSERT INTO connections(athlete,account,credentials) VALUES($1,'totals','fixture')", [id]);
+  await rows(
+    `INSERT INTO activities(athlete,day,kind,meters,seconds,source_id,excluded) VALUES
+    ($1,$2::date-6,'run',5000,1500,'watch',false),
+    ($1,$2::date-7,'run',1000,300,null,false),
+    ($1,$2::date+1,'run',9000,2000,null,false),
+    ($1,$2,'run',3000,1200,null,true)`,
+    [id, now],
+  );
+  await rows(
+    `INSERT INTO strava_cache(athlete,external_id,day,meters,seconds,sport,expires) VALUES
+    ($1,'duplicate',$2::date-6,5000,1500,'Run',now()+interval '1 hour'),
+    ($1,'repeat',$2::date-6,5000,1500,'Run',now()+interval '1 hour'),
+    ($1,'trail',$2,2000,800,'TrailRun',now()+interval '1 hour'),
+    ($1,'ride',$2,20000,3200,'Ride',now()+interval '1 hour'),
+    ($1,'expired',$2,7000,2500,'Run',now()-interval '1 hour')`,
+    [id, now],
+  );
+  assert.deepEqual(await personalTotals(id, now), {
+    selected: { runs: 3, meters: 12000, seconds: 3800 },
+    total: { runs: 4, meters: 13000, seconds: 4100 },
+  });
+  assert.deepEqual(await personalTotals(id, now, add(now, -7), add(now, -6)), {
+    selected: { runs: 3, meters: 11000, seconds: 3300 },
+    total: { runs: 4, meters: 13000, seconds: 4100 },
+  });
+  assert.deepEqual((await personalTotals(id, now, add(now, -5), add(now, -1))).selected, {
+    runs: 0,
+    meters: 0,
+    seconds: 0,
+  });
 });

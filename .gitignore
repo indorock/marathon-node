@@ -1,5 +1,7 @@
 node_modules/
-db/marathon.db
+*.db
+*.db-shm
+*.db-wal
 .env
 dist/*
 .idea

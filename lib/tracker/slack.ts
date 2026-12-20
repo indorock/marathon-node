@@ -60,13 +60,12 @@ export async function postSlackMessage(
       text,
       ...(blocks ? { blocks } : {}),
       unfurl_links: false,
-      ...(!activityDay && { unfurl_media: false, mrkdwn: false }),
+      ...(!blocks && { unfurl_media: false, mrkdwn: false }),
     },
     activityDay,
   );
 }
 
-const section = (text: string) => ({ type: 'section', text: { type: 'plain_text', text } });
 function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(2)} km`;
 }
@@ -203,19 +202,54 @@ export async function postActivity(token: string, channel: string, r: SlackActiv
   await postSlackMessage(token, channel, message.text, message.blocks, r.day);
 }
 
-export function recap(week: string, ranking: Leader[]) {
-  const title = 'Weekly running leaderboard · Week ending ' + week + ' at 09:00 Berlin time';
-  const lines = ranking.map(
-    (r, i) =>
-      (['🥇', '🥈', '🥉'][i] ?? i + 1 + '.') +
-      ' ' +
-      r.name +
-      ' — ' +
-      (r.meters / 1000).toFixed(2) +
-      ' km (' +
-      r.runs +
-      (r.runs === 1 ? ' run)' : ' runs)'),
+type WeeklyResults = { start: Date; end: Date; ranking: Leader[] };
+const leaderboardTitle = 'Weekly running leaderboard';
+const emptyWindow = 'No runs were recorded in this window.';
+const medals = ['🥇', '🥈', '🥉'];
+const medalNames = ['first_place_medal', 'second_place_medal', 'third_place_medal'];
+const berlin = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Berlin',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+export function recapPreview({ start, end, ranking }: WeeklyResults) {
+  return {
+    title: leaderboardTitle,
+    period: `${berlin.format(start)}–${berlin.format(end)} Europe/Berlin`,
+    emptyWindow,
+    runners: ranking.map((r, i) => ({
+      name: shortName(r.name),
+      medal: medals[i],
+      stats: ` — ${formatDistance(r.meters)} (${r.runs} ${r.runs === 1 ? 'run' : 'runs'})`,
+    })),
+  };
+}
+
+export function recap(results: WeeklyResults) {
+  const { title, period, runners } = recapPreview(results);
+  const lines = runners.map(
+    ({ name, medal, stats }, i) => `${i + 1}. ${escapeSlack(name)}${medal ? ' ' + medal : ''}${stats}`,
   );
-  if (!lines.length) lines.push('No shared runs this week.');
-  return { text: [title, ...lines].join('\n'), blocks: [section(title), section(lines.join('\n'))] };
+  const text = `:trophy: *${title}*\n_Window: ${period}_\n${lines.join('\n') || emptyWindow}`;
+  const blocks: unknown[] = [
+    { type: 'header', text: { type: 'plain_text', text: title } },
+    { type: 'context', elements: [{ type: 'mrkdwn', text: `*Window:* ${period}` }] },
+  ];
+  if (runners.length) {
+    const items = runners.map(({ name, stats }, i) => {
+      const elements: unknown[] = [{ type: 'text', text: name }];
+      if (medalNames[i]) elements.push({ type: 'text', text: ' ' }, { type: 'emoji', name: medalNames[i] });
+      elements.push({ type: 'text', text: stats });
+      return { type: 'rich_text_section', elements };
+    });
+    // Strava-Sync separates the podium and continues numbering from fourth place.
+    const lists: unknown[] = [{ type: 'rich_text_list', style: 'ordered', elements: items.slice(0, 3) }];
+    if (items.length > 3)
+      lists.push({ type: 'rich_text_list', style: 'ordered', offset: 3, elements: items.slice(3) });
+    blocks.push({ type: 'rich_text', elements: lists });
+  } else {
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: emptyWindow } });
+  }
+  return { text, blocks };
 }

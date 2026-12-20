@@ -82,9 +82,9 @@ export async function poll(days?: number) {
     result.checked = candidates.length;
     if (config.slack_enabled && config.channel && process.env.SLACK_BOT_TOKEN) {
       if (!days && !result.failures) {
-        const { week, ranking } = await leaders(true, true);
-        if (ranking.length)
-          result.weekly = await deliver(config.channel, 'week-' + week, null, recap(week, ranking));
+        const results = await leaders(true, true);
+        if (results.ranking.length)
+          result.weekly = await deliver(config.channel, 'week-' + results.week, null, recap(results));
       }
       for (const entry of candidates) {
         if (!entry.slack || (entry.external_id && unavailable.includes(entry.athlete))) continue;

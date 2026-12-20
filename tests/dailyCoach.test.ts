@@ -30,7 +30,8 @@ before(async () => {
     [runner, 'One'],
     [other, 'Two'],
   ] as const) {
-    const auth = await post(agent, '/auth/google');
+    await agent.get('/join').query({ token: process.env.INVITE_TOKEN }).expect(200);
+    const auth = await post(agent, '/auth/google', { joining: 'yes' });
     await agent
       .get('/auth/google/callback')
       .query({ state: auth.headers.location.split('/').pop(), code })
@@ -93,7 +94,7 @@ test('verified private channels, separate preferences, local-day claims and scop
   Object.assign(process.env, {
     ANTHROPIC_API_KEY: 'fake',
     COACH_EMAIL_FROM: 'coach@example.com',
-    RESEND_API_KEY: 'fixture',
+    COACH_EMAIL_RESEND_API_KEY: 'fixture',
     SLACK_CLIENT_ID: 'test',
     SLACK_CLIENT_SECRET: 'fixture',
     SLACK_TOKEN_KEY: Buffer.alloc(32, 2).toString('base64'),
@@ -112,6 +113,7 @@ test('verified private channels, separate preferences, local-day claims and scop
       });
     const body = JSON.parse(String(options.body));
     if (url === 'https://api.resend.com/emails') {
+      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer fixture');
       mail.push(body);
       return Response.json({ id: 'sent' });
     }

@@ -1305,40 +1305,15 @@ meter.planned::-moz-meter-bar {
 .admin-toolbar a[aria-current] {
   border-color: currentColor;
 }
-@media (max-width: 380px) {
+@media (max-width: 530px) {
   .admin-toolbar .eyebrow {
     display: none;
   }
   .admin-toolbar {
-    justify-content: flex-start;
+    justify-content: space-between;
+    font-size: clamp(14px, 4vw, 16px);
+    gap: 6px;
   }
-}
-.admin-options {
-  border-top: 2px solid var(--ink);
-  margin-top: 24px;
-}
-.admin-options a {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 20px 12px;
-  border-bottom: 1px solid var(--line);
-  text-decoration: none;
-}
-.admin-options a:hover,
-.admin-options a:focus-visible {
-  background: var(--wash);
-}
-.admin-options strong {
-  font-size: 21px;
-}
-.admin-options span {
-  color: var(--sub);
-  font-weight: 400;
-}
-.admin-options .icon {
-  grid-area: 1 / 2 / 3;
 }
 .add-plan {
   display: inline-flex;
@@ -1690,20 +1665,10 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   gap: 20px;
   margin: 12px 0 24px;
 }
-.tracker-stats,
 .tracker-entry dl {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-}
-.tracker-stats {
-  background: var(--wash);
-  padding: 22px 24px;
-  border-top: 4px solid var(--blue);
-}
-.tracker-stats > div + div {
-  padding-left: 20px;
-  border-left: 1px solid var(--line);
 }
 .tracker-dashboard dt {
   color: var(--sub);
@@ -1712,18 +1677,68 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.tracker-stats dd {
-  font: 700 clamp(26px, 3vw, 36px)/1.2 var(--display);
-  margin: 3px 0;
-}
-.sync-state {
-  color: var(--deep);
-}
 .tracker-columns {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
-  gap: 36px;
-  margin-top: 36px;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  grid-template-areas: 'recent totals' 'recent board';
+  grid-template-rows: auto 1fr;
+  gap: 30px 36px;
+}
+#recent {
+  grid-area: recent;
+}
+.tracker-columns aside {
+  grid-area: board;
+}
+#my-totals {
+  grid-area: totals;
+  scroll-margin-top: 16px;
+}
+#totals-picker {
+  margin: 12px 0 6px;
+}
+.totals-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.totals-dates label {
+  margin: 0;
+  font-size: 15px;
+}
+.totals-dates input {
+  min-width: 0;
+  padding: 8px 4px;
+}
+.totals-dates button {
+  grid-column: 1 / -1;
+  padding: 6px;
+}
+#my-totals table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 8px;
+  text-align: right;
+}
+#my-totals th,
+#my-totals td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--fine);
+}
+#my-totals th {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+}
+#my-totals th:first-child {
+  text-align: left;
+}
+#my-totals td {
+  font: 700 20px/1.3 var(--display);
+}
+#my-totals td:last-child {
+  color: var(--deep);
 }
 .tracker-columns section {
   border-top: 2px solid var(--ink);
@@ -1791,38 +1806,23 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   display: block;
   margin-top: 4px;
 }
-.member-name {
-  font-weight: 600;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--fine);
-}
-#members h2 {
-  margin-bottom: 12px;
-}
-#members details form {
+#shared-races details form {
   padding: 0;
   background: none;
 }
-#members button {
+#shared-races button {
   padding: 6px 10px;
   font-size: 15px;
 }
 .recap {
-  white-space: pre-line;
   background: var(--soft);
   padding: 16px;
 }
 @media (max-width: 840px) {
   .tracker-columns {
-    grid-template-columns: 1fr;
-  }
-  .tracker-stats {
-    grid-template-columns: repeat(2, 1fr);
-    padding: 18px;
-  }
-  .tracker-stats > div:nth-child(3) {
-    padding-left: 0;
-    border-left: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'totals' 'recent' 'board';
+    grid-template-rows: auto;
   }
 }
 @media (max-width: 550px) {
@@ -1923,19 +1923,19 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   transform: translateX(20px);
 }
 
-.slack-date {
+.admin-fields {
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 10px;
   margin: 18px 0 8px;
 }
-.slack-date label {
+.admin-fields label {
   margin: 0;
   flex: 0 1 240px;
 }
 @media (max-width: 550px) {
-  .slack-date label {
+  .admin-fields label {
     flex-basis: 100%;
   }
 }

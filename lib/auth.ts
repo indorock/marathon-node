@@ -1,14 +1,14 @@
 import { OAuth2Client } from 'google-auth-library';
-import { randomBytes } from 'node:crypto';
-import type { Express } from 'express';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Express, Request } from 'express';
 import { rows } from '../db/pg';
 
 declare module 'express-session' {
   interface SessionData {
     uid?: number;
-    joining?: boolean;
+    invitation?: { digest: string; until: number };
     csrf: string;
-    google?: { state: string; nonce: string; until: number };
+    google?: { state: string; nonce: string; until: number; inviteDigest?: string };
   }
 }
 export const token = () => randomBytes(32).toString('hex');
@@ -46,21 +46,59 @@ export function isMember(sub: string) {
   return Boolean(sub && (!members || members.split(',').some((id) => id.trim() === sub)));
 }
 function requireMembership(sub: string) {
-  if (!isMember(sub))
-    throw new Problem('This Stride community is for invited members only.', 403);
+  if (!isMember(sub)) throw new Problem('This Stride community is for invited members only.', 403);
 }
+function inviteToken() {
+  return process.env.INVITE_TOKEN?.trim();
+}
+export function inviteUrl() {
+  const value = inviteToken();
+  if (!value) return;
+  const url = new URL('/join', origin);
+  url.searchParams.set('token', value);
+  return url.href;
+}
+function digest(value: string) {
+  return createHash('sha256').update(value).digest();
+}
+
+function saveSession(req: Request) {
+  return new Promise<void>((resolve, reject) =>
+    req.session.save((error) => (error ? reject(error) : resolve())),
+  );
+}
+
 export function authentication(app: Express, identity: typeof google) {
-  app.get('/join', (req, res) => {
-    if (req.session.uid) return res.redirect(303, '/activities#strava');
-    req.session.joining = true;
-    res.redirect(303, '/login');
+  app.get('/join', async (req, res) => {
+    const expected = inviteToken();
+    const supplied = req.query.token;
+    delete req.session.invitation;
+    if (!expected || typeof supplied !== 'string' || !timingSafeEqual(digest(supplied), digest(expected)))
+      throw new Problem('This invitation is invalid. Ask an administrator for a new link.', 403);
+    if (req.session.uid) return res.render('login', { joining: true, signedIn: true });
+    // Keep the reusable link out of OAuth URLs, form fields and session storage.
+    req.session.invitation = { digest: digest(expected).toString('hex'), until: Date.now() + 600000 };
+    await saveSession(req);
+    res.render('login', { joining: true });
   });
-  app.get('/login', (_, res) => res.render('login'));
-  app.post('/auth/google', (req, res) => {
+  app.get('/login', (_, res) => res.render('login', { joining: false }));
+  app.post('/auth/google', async (req, res) => {
     const state = token(),
       nonce = token();
-    req.session.google = { state, nonce, until: Date.now() + 600000 };
-    res.redirect(303, identity.url(state, nonce));
+    const invitation = req.session.invitation;
+    delete req.session.invitation;
+    const joining = req.body.joining === 'yes';
+    if (joining && (!invitation || invitation.until < Date.now()))
+      throw new Problem('Invitation expired. Open your invitation link again.', 403);
+    req.session.google = {
+      state,
+      nonce,
+      until: Date.now() + 600000,
+      inviteDigest: joining ? invitation?.digest : undefined,
+    };
+    const url = identity.url(state, nonce);
+    await saveSession(req);
+    res.redirect(303, url);
   });
   app.get(googleCallbackPath, async (req, res) => {
     const entry = req.session.google;
@@ -76,20 +114,26 @@ export function authentication(app: Express, identity: typeof google) {
       throw new Problem('Google sign-in failed. Please try again.', 403);
     });
     requireMembership(profile.sub);
-    const [user] = await rows(
-      'INSERT INTO athletes(google_sub,name) VALUES($1,$2) ON CONFLICT(google_sub) DO UPDATE SET google_sub=excluded.google_sub RETURNING id',
-      [profile.sub, profile.name],
+    // Recheck the token after Google returns so rotation also revokes pending signups.
+    const expected = inviteToken();
+    const invited = expected && entry.inviteDigest === digest(expected).toString('hex');
+    const [user] = await rows<{ id: number }>(
+      invited
+        ? 'INSERT INTO athletes(google_sub,name) VALUES($1,$2) ON CONFLICT(google_sub) DO UPDATE SET google_sub=excluded.google_sub RETURNING id'
+        : 'SELECT id FROM athletes WHERE google_sub=$1',
+      invited ? [profile.sub, profile.name] : [profile.sub],
     );
-    const joining = req.session.joining;
+    if (!user) throw new Problem('New accounts require an invitation. Ask an administrator for a link.', 403);
     await new Promise<void>((ok, fail) => req.session.regenerate((e) => (e ? fail(e) : ok())));
     req.session.uid = user.id;
     req.session.csrf = token();
-    res.redirect(303, joining ? '/activities#strava' : '/');
+    await saveSession(req);
+    res.redirect(303, invited ? '/activities#strava' : '/');
   });
   app.use(async (req, res, next) => {
     if (!req.session.uid) return res.redirect(303, '/login');
     const [user] = await rows(
-      'SELECT id,name,zone,units,weekly_m,available,google_sub FROM athletes WHERE id=$1',
+      'SELECT id,name,zone,units,weekly_m,available,google_sub,chat_consent FROM athletes WHERE id=$1',
       [req.session.uid],
     );
     if (!user) return res.redirect(303, '/login');
