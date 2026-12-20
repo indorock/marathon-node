@@ -335,6 +335,33 @@ document.querySelector('#copy-invite')?.addEventListener('click', async (event) 
   }
 });
 
+const coachQuestion = document.querySelector('#coach-question');
+if (coachQuestion) {
+  const status = document.querySelector('#coach-wait');
+  const buttons = coachQuestion.querySelectorAll('button');
+  let resetTimer;
+  function resetCoachQuestion() {
+    clearTimeout(resetTimer);
+    coachQuestion.removeAttribute('aria-busy');
+    for (const button of buttons) button.removeAttribute('aria-disabled');
+    status.textContent = '';
+  }
+  coachQuestion.addEventListener('submit', (event) => {
+    if (coachQuestion.hasAttribute('aria-busy')) {
+      event.preventDefault();
+      return;
+    }
+    coachQuestion.setAttribute('aria-busy', 'true');
+    // Disabling the submitter before native form submission drops the preset value.
+    for (const button of buttons) button.setAttribute('aria-disabled', 'true');
+    status.textContent = 'Coach is reviewing your training…';
+    status.scrollIntoView({ block: 'nearest' });
+    // Recover if the browser stops navigation before the response arrives.
+    resetTimer = setTimeout(resetCoachQuestion, 30000);
+  });
+  window.addEventListener('pageshow', resetCoachQuestion);
+}
+
 const totalsPicker = document.querySelector('#totals-picker');
 if (totalsPicker) {
   const { range, from, to } = totalsPicker.elements;

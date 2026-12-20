@@ -154,12 +154,17 @@ try {
         const stravaState = new URL(page.url()).searchParams.get('state')!;
         const originalFetch = globalThis.fetch;
         const aiCalls: any[] = [];
+        let replyReady = Promise.resolve();
         globalThis.fetch = async (input, options) => {
           const url = new URL(String(input));
           if (url.host === 'api.anthropic.com') {
             aiCalls.push(JSON.parse(JSON.parse(String(options?.body)).messages[0].content));
+            await replyReady;
             const text = JSON.stringify({
-              answer: 'Your Strava run counts towards this week’s volume.',
+              answer:
+                aiCalls.length === 1
+                  ? 'Your Strava run counts towards this week’s total.'
+                  : 'You covered 10.7 km in the last seven days, including 6.2 km from Strava. That easy run is doing its job if you finish with enough breath to chat. Keep that same relaxed effort on your next easy day.',
               intent: 'discuss',
             });
             return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
@@ -252,15 +257,78 @@ try {
             await page.getByText('AI replies · On').waitFor();
             await page.reload();
             assert.equal(aiCalls.length, 0);
-            await click('Review mileage and next workout');
+            let waitingState: unknown;
+            let releaseReply: () => void;
+            await page.exposeFunction('coachFrame', (state: unknown) => {
+              waitingState = state;
+              releaseReply();
+            });
+            const askAndWait = async (name: string, reduceMotion: boolean) => {
+              await page.emulateMedia({ reducedMotion: reduceMotion ? 'reduce' : 'no-preference' });
+              replyReady = new Promise<void>((resolve) => {
+                releaseReply = resolve;
+              });
+              // Capture the first rendered frame while the mock holds the native POST open.
+              await page.evaluate(() => {
+                const form = document.querySelector('#coach-question')!;
+                form.addEventListener(
+                  'submit',
+                  () =>
+                    requestAnimationFrame(() => {
+                      const status = document.querySelector('#coach-wait')!;
+                      (window as any).coachFrame({
+                        text: status.textContent,
+                        animation: getComputedStyle(status, '::before').animationName,
+                        visible: status.getBoundingClientRect().bottom <= innerHeight,
+                        busy: form.getAttribute('aria-busy'),
+                        duplicateBlocked: !form.dispatchEvent(new Event('submit', { cancelable: true })),
+                      });
+                    }),
+                  { once: true },
+                );
+              });
+              await click(name);
+              assert.deepEqual(waitingState, {
+                text: 'Coach is reviewing your training…',
+                animation: reduceMotion ? 'none' : 'coach-spin',
+                visible: true,
+                busy: 'true',
+                duplicateBlocked: true,
+              });
+              await page.locator('#coach-wait').waitFor({ state: 'hidden' });
+              await page.locator('#coach-reply').waitFor();
+              assert.equal(await page.locator('#coach-question').getAttribute('aria-busy'), null);
+            };
+            await askAndWait('Review mileage and next workout', false);
+            assert.equal(aiCalls[0].question, 'Review my mileage and adjust my next workout if needed.');
             await page.getByText('Your Strava run counts', { exact: false }).first().waitFor();
             assert.equal(aiCalls.length, 1);
             assert.equal(aiCalls[0].weeks[0].strava.meters, 6200);
             await page
               .getByLabel('Ask about progress', { exact: false })
               .fill('How does my Strava mileage compare?');
-            await click('Ask coach');
+            await page.setViewportSize({ width: 1280, height: 900 });
+            await askAndWait('Ask coach', true);
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
             assert.equal(aiCalls.length, 2);
+            assert.equal(aiCalls[1].question, 'How does my Strava mileage compare?');
+            for (const viewport of [1280, 390]) {
+              await page.setViewportSize({ width: viewport, height: 900 });
+              const fontSize = (selector: string) =>
+                page
+                  .locator(selector)
+                  .first()
+                  .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+              assert.ok(
+                (await fontSize('#coach-reply .coach-answer')) >
+                  (await fontSize('.coach-history p:last-child')),
+              );
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+              if (process.env.PREVIEW_DIR) {
+                await page.locator('#coach-reply').evaluate((el) => el.scrollIntoView());
+                await page.screenshot({ path: process.env.PREVIEW_DIR + '/' + viewport + 'reply.png' });
+              }
+            }
             assert.equal(aiCalls[1].history.length, 1);
             await page.getByText('AI replies · On').click();
             await click('Turn off AI replies');

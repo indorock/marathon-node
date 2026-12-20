@@ -1054,6 +1054,10 @@ test('Claude structured requests, isolated provider history, stale consent and l
   assert.ok(first.headers['anthropic-version']);
   assert.ok(!first.headers['x-goog-api-key']);
   assert.equal(first.body.model, claude);
+  assert.equal(first.body.system, calls[0].body.systemInstruction.parts[0].text);
+  assert.match(first.body.system, /beginner/i);
+  assert.match(first.body.system, /ambitious runner/i);
+  assert.match(first.body.system, /without adding workload/i);
   assert.equal(first.body.output_config.format.type, 'json_schema');
   assert.equal(first.body.output_config.format.schema.additionalProperties, false);
   assert.deepEqual(JSON.parse(first.body.messages[0].content).history, []);

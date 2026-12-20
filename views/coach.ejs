@@ -76,7 +76,7 @@
   </form>
 <% }else{ %>
   <% if(!consent){ %><p><small>Local guidance active<%= data.gap?' while Strava sync is incomplete':info.warning?' for this health check-in':'' %>.</small></p><% } %>
-  <form method="post" action="/coach"><%- include('csrf') %>
+  <form id="coach-question" method="post" action="/coach"><%- include('csrf') %>
     <% if(enabled){ %>
       <input type="hidden" name="chatContext" value="<%= consent %>">
       <% if(data.compare){ %><input type="hidden" name="stravaContext" value="<%= stravaContext %>"><% } %>
@@ -89,6 +89,13 @@
     <label>Ask about progress, goal pace or your next session<textarea name="question" maxlength="1000" required placeholder="What should I focus on this week?"></textarea></label>
     <button>Ask coach</button>
   </form>
+  <div id="coach-wait" role="status"></div>
+  <% if(messages.length){ %>
+    <article id="coach-reply" aria-label="Latest reply" tabindex="-1">
+      <p class="coach-question"><strong>You · </strong><%= messages[0].question %></p>
+      <p class="coach-answer"><strong>Coach · </strong><%= messages[0].answer %></p>
+    </article>
+  <% } %>
   <% if(consent || (user.chat_consent && user.chat_consent!=='off')){ %>
     <details>
       <summary>AI replies · <%= enabled?'On':consent?'Off':'Paused' %></summary>
@@ -105,7 +112,6 @@
 <% } %>
 <details><summary>Check in with your coach</summary><%- include('check',{r:history[0]?.report,correction:null}) %></details>
 <small>Keep personal and health details out of questions. AI can make mistakes. For pain or injury, consult a health professional.</small>
-<% if(messages.length){ %><div id="coach-reply"><p><strong>You · </strong><%= messages[0].question %></p><p><strong>Coach · </strong><%= messages[0].answer %></p></div><% } %>
 </section>
 <% if(pending){ %><section><h2>Proposed change</h2>
 <% if(!w||pending.fingerprint!==key){ %><p>Plan or log changed. Ask for another option.</p><% }else{ %>
@@ -119,4 +125,13 @@
 </section><% } %>
 <section><details><summary>Past check-ins</summary>
 <% for(const c of history){ %><details><summary><%= c.day %> · Fatigue <%= c.report.fatigue %>/10 <%= c.report.injury?'· Injury':'' %></summary><%- include('check',{r:c.report,correction:c.id}) %></details><% } %></details>
-<h2>Conversation history</h2><% for(const m of messages.slice(1)){ %><p><strong>You · </strong><%= m.question %></p><p><strong>Coach · </strong><%= m.answer %></p><% } %></section></main></body></html>
+<% const earlier = askFirst ? messages : messages.slice(1); if(earlier.length){ %>
+  <h2>Conversation history</h2>
+  <% for(const m of earlier){ %>
+    <article class="coach-history">
+      <p class="coach-question"><strong>You · </strong><%= m.question %></p>
+      <p><strong>Coach · </strong><%= m.answer %></p>
+    </article>
+  <% } %>
+<% } %>
+</section></main></body></html>
