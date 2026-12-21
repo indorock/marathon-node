@@ -157,6 +157,16 @@ try {
       const response = await page.goto(path);
       assert.equal(response?.status(), 200, path);
       const policy = response!.headers()['content-security-policy'];
+      if (path === '/' || path === '/coach') {
+        await page.locator('.training-status .training-label strong').waitFor();
+        assert.ok(await page.locator('.training-status p').innerText());
+        if (path === '/coach') {
+          const help = page.getByText('How is my status calculated?');
+          await help.click();
+          await page.getByText(/Within 15% counts/).waitFor();
+          await help.click();
+        }
+      }
       if (path === '/activities') {
         assert.match(policy, /form-action 'self' https:\/\/www\.strava\.com;/);
         await click('Connect for log only');

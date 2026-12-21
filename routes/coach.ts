@@ -140,7 +140,7 @@ coach.post('/coach', async (req, res) => {
           now,
           initial.g,
           initial.data,
-          initial.info.goal,
+          initial.info,
           user.units,
           Boolean(initial.pending),
           req.body.stravaContext,

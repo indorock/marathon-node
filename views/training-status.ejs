@@ -1,0 +1,18 @@
+<div class="training-status" data-tone="<%= status.tone %>" role="<%= status.label==='Strained'?'alert':'status' %>">
+  <div class="training-label">
+    <span>Training status</span>
+    <strong><%- include('icon',{name:status.tone==='rest'?'rest':'tempo'}) %><%= status.label %></strong>
+  </div>
+  <p><%= status.reason %></p>
+  <% if(dashboardView){ %>
+    <a href="/coach#daily"><%= review?.day===now ? (review.recovery?'Recovery check before your next run':'Read review') : 'View Coach' %> →</a>
+  <% } %>
+</div>
+<% if(!dashboardView){ %>
+  <details class="status-help">
+    <summary>How is my status calculated?</summary>
+    <p>Coach compares the last seven days of running with scheduled distance. Within 15% counts as on track. An unfinished run today won’t put you below plan. Lighter weeks and race tapers are part of your plan.</p>
+    <p>Before your plan starts or when no runs are scheduled, Coach compares your distance with up to three previous weeks. A recent race or a check-in reporting high fatigue or injury takes priority.</p>
+    <p>Productive and Slowing describe a pace change of at least 5% between two 14-day periods on similar runs at the same reported effort. These labels describe training patterns. They can’t diagnose overtraining or predict race performance.</p>
+  </details>
+<% } %>

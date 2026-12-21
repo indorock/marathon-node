@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { rows, type DB } from '../db/pg';
 import { add, diff, distance, duration, dow, monday, type Session, type Athlete, type Goal } from './plan';
 import type { overview, Activity } from './progress';
+import { trainingStatus, type TrainingStatus } from './trainingStatus';
 import { comparisonAllowed } from './strava';
 
 export const report = z.object({
@@ -92,26 +93,6 @@ export function feasibility(g: Goal, log: Activity[], now: string, units = 'km')
     (diff(g.day, now) > 21 ? 'in two weeks.' : 'before race day.')
   );
 }
-// Compare the most recent seven days of training against work due, including
-// unlinked runs. Skip uncertain totals, races and normal distance variation.
-function volumeReview(s: Snapshot, g: Goal, now: string, units: string) {
-  if (s.gap || !g.template || now >= g.day) return;
-  const start = add(now, -6);
-  const due = s.stats.flatMap((week) => week.due).filter((w) => w.day >= start);
-  if (!due.length || due.some((w) => !w.meters || w.kind === 'race')) return;
-  const planned = due.reduce((sum, w) => sum + w.meters!, 0);
-  const actual = s.trainingLog
-    .filter((r) => !r.excluded && r.day >= start && r.day >= g.started && r.day <= now)
-    .reduce((sum, r) => sum + r.meters, 0);
-  if (actual <= planned * 1.15) return;
-  return (
-    'You logged ' +
-    distance(actual, units) +
-    ' against ' +
-    distance(planned, units) +
-    ' due over the last seven days of this plan.'
-  );
-}
 export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pick<Athlete, 'units'>) {
   const due = s.stats.flatMap((x) => x.due),
     done = s.stats.flatMap((x) => x.done),
@@ -133,12 +114,15 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
     other = pair.slice(1).find((r) => r.kind === first.kind && r.effort === first.effort);
   const pace = (r: Activity) => duration(Math.round((r.seconds * userUnit) / r.meters)).replace(/^00:/, '');
   const userUnit = user.units === 'mi' ? 1609.344 : 1000;
-  const { warning, light } = safety(c, now);
+  const { warning, light, injury } = safety(c, now);
   const latestDone = [...done].sort((a, b) => a.day.localeCompare(b.day)).at(-1);
   const comparable = s.stats.filter((w) => !w.missingDistance && w.planned > 0);
   const total = comparable.reduce((n, w) => n + w.planned, 0);
   const volume = comparable.reduce((n, w) => n + w.goalMeters, 0);
-  const over = volumeReview(s, g, now, user.units);
+  const status: TrainingStatus = warning
+    ? { label: injury ? 'Recovery' : 'Strained', reason: warning, tone: 'caution' }
+    : trainingStatus(g, s, now, user.units);
+  const over = status.abovePlan ? status.reason : undefined;
   const latest = recorded[0];
   const logSummary = latest
     ? recorded.length +
@@ -216,6 +200,7 @@ export function summary(g: Goal, s: Snapshot, c: Check[], now: string, user: Pic
                 ? 'Resume without adding missed distance.'
                 : 'Keep the next planned recovery day.');
   return {
+    status,
     consistency: [logNotice, logSummary, progressDetails].filter(Boolean).join(' '),
     logNotice,
     progressDetails,
@@ -239,7 +224,8 @@ export function suggest(
   selected?: number,
 ) {
   const state = safety(c, now);
-  const over = volumeReview(s, g, now, user.units);
+  const status = trainingStatus(g, s, now, user.units);
+  const over = status.abovePlan ? status.reason : undefined;
   const pending = s.plan.filter(
     (w) =>
       w.day >= now &&

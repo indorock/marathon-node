@@ -44,7 +44,7 @@ async function review(user: Runner, day: string) {
           day,
           goal,
           data,
-          info.goal,
+          info,
           user.units,
           false,
           stravaConsent(goal, data),
@@ -91,8 +91,9 @@ async function review(user: Runner, day: string) {
         .join('\n\n')
         .trim();
     const updated = await rows(
-      `UPDATE coach_reviews SET body=$4,recovery=$5 WHERE athlete=$1 AND day=$2 AND claimed=$3 AND body IS NULL RETURNING day`,
-      [uid, day, lease.stamp, body, recovery],
+      `UPDATE coach_reviews SET body=$4,recovery=$5,training_status=$6
+       WHERE athlete=$1 AND day=$2 AND claimed=$3 AND body IS NULL RETURNING day`,
+      [uid, day, lease.stamp, body, recovery, info.warning ? null : info.status.label],
       db,
     );
     if (!updated.length) return;
@@ -119,6 +120,7 @@ async function deliver(now: Date) {
        AND c.id=d.channel_id AND r.athlete=d.athlete AND r.day=d.day AND g.id=r.goal AND a.id=d.athlete
        RETURNING c.channel,c.destination,c.credentials,
          CASE WHEN c.progress THEN r.body END AS body,
+         CASE WHEN c.progress THEN r.training_status END AS training_status,
          CASE WHEN c.recovery THEN r.recovery END AS recovery,
          g.active,a.zone,a.google_sub`,
       key,
@@ -135,6 +137,7 @@ async function deliver(now: Date) {
         await notifyRunner(athlete, job.channel, job.destination, job.credentials, {
           day,
           body: job.body,
+          status: job.training_status,
           recovery: job.recovery,
         });
         status = 'sent';

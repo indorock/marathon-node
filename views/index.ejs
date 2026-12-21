@@ -3,12 +3,7 @@
 <% if(calendar){ %>
   <%- include('calendar') %>
 <% }else{ %>
-  <% if(review && review.day===now){ %>
-    <div class="row <%= review.recovery?'coach-alert':'coach-update' %>" role="status">
-      <strong><%= review.recovery?'Coach · Recovery check before your next run':'Coach · Your daily training review is ready' %></strong>
-      <a href="/coach#daily">Read review</a>
-    </div>
-  <% } %>
+  <%- include('training-status',{status:advice.status,dashboardView:true}) %>
   <%- include('program') %>
   <div class="reports">
   <%- include('progress') %>

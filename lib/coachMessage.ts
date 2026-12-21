@@ -1,13 +1,19 @@
 import ejs from 'ejs';
 import { escapeSlack } from './tracker/slack';
 
-export type CoachUpdate = { day: string; body: string | null; recovery: string | null };
+export type CoachUpdate = {
+  day: string;
+  body: string | null;
+  recovery: string | null;
+  status?: string | null;
+};
 
-function details({ day, body, recovery }: CoachUpdate, origin: string) {
+function details({ day, body, recovery, status }: CoachUpdate, origin: string) {
   // The worker has already selected the runner's calendar day.
   const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(day));
   return {
     date,
+    status: body && status && status !== 'No status' ? 'Training status · ' + status : null,
     title: recovery ? 'Recovery check' : 'Daily progress',
     recovery,
     body,
@@ -30,6 +36,7 @@ const renderEmail = ejs.compile(String.raw`<!doctype html>
 <tr><td style="padding:28px 26px;overflow-wrap:anywhere">
   <p style="margin:0 0 8px;color:#506178;font-size:14px"><%= date %></p>
   <h1 style="font-size:28px;line-height:34px;margin:0 0 20px"><%= title %></h1>
+  <% if (status) { %><p style="margin:0 0 16px;font-weight:bold;color:#075bb9;font-size:17px"><%= status %></p><% } %>
   <% if (recovery) { %>
     <p style="margin:0 0 22px;padding:16px;background:#fff3e7;color:#743416;border-left:4px solid #be4822;font-size:17px;line-height:26px"><%= recovery %></p>
     <% if (body) { %><h2 style="margin:0 0 10px;font-size:20px">Daily review</h2><% } %>
@@ -51,6 +58,7 @@ export function coachEmail(update: CoachUpdate, origin: string) {
   const text = [
     'Stride Coach · ' + title,
     date,
+    data.status,
     recovery,
     recovery && body && 'Daily review',
     body,
@@ -79,10 +87,11 @@ function sections(value: string) {
 }
 
 export function coachSlack(update: CoachUpdate, origin: string) {
-  const { date, title, body, recovery, coach, settings } = details(update, origin);
+  const { date, title, body, recovery, coach, settings, status } = details(update, origin);
   const blocks = [
     { type: 'header', text: { type: 'plain_text', text: 'Stride Coach · ' + title } },
     { type: 'context', elements: [{ type: 'plain_text', text: date }] },
+    ...(status ? sections(status) : []),
     ...(recovery ? sections(recovery) : []),
     ...(recovery && body ? [{ type: 'section', text: { type: 'mrkdwn', text: '*Daily review*' } }] : []),
     ...(body ? sections(body) : []),

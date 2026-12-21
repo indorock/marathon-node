@@ -203,6 +203,12 @@ test('verified private channels, separate preferences, local-day claims and scop
   await runDailyCoach(morning);
   const reviews = await rows('SELECT * FROM coach_reviews ORDER BY athlete');
   assert.equal(reviews.length, 2);
+  assert.equal(reviews[0].training_status, 'Above plan');
+  assert.equal(ai[0].trainingStatus.label, 'Above plan');
+  assert.match(ai[0].trainingStatus.reason, /9 km against 5 km/);
+  for (const path of ['/', '/coach']) {
+    await runner.get(path).expect(/Training status[\s\S]*Above plan[\s\S]*9 km against 5 km/);
+  }
   assert.match(reviews[0].recovery, /9 km against 5 km/);
   assert.match(reviews[0].body, /Review your recent training/);
   assert.equal(reviews[1].recovery, null);
@@ -219,6 +225,9 @@ test('verified private channels, separate preferences, local-day claims and scop
   assert.match(slack[0].text, /Recovery check/);
   assert.equal(mail.length, 2);
   assert.match(mail[1].subject, /Daily progress/);
+  assert.match(mail[1].html, /Training status · Above plan/);
+  assert.match(mail[1].text, /Training status · Above plan/);
+  assert.doesNotMatch(JSON.stringify(slack[0]), /Training status/);
   assert.equal(mail[0].html, undefined);
   assert.ok(mail[1].html.includes(reviews[0].body));
   assert.ok(mail[1].text.includes(reviews[0].body));
@@ -289,5 +298,7 @@ test('daily reviews follow local mornings, respect consent changes and fall back
   );
   await runDailyCoach(localMorning(3));
   assert.match((await read(3)).recovery, /High fatigue/);
+  await rows('UPDATE checkins SET day=$1 WHERE athlete=2', [today('Asia/Tokyo')]);
+  for (const path of ['/', '/coach']) await other.get(path).expect(/Training status[\s\S]*Strained/);
   assert.equal(calls, 2);
 });

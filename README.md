@@ -62,6 +62,8 @@ Local rules handle check-ins, injury reports and active safety warnings. Externa
 
 ### Daily Coach reviews and private alerts
 
+The dashboard and Coach calculate **Training status** from the same authorised log on each visit. The last seven days are compared with the distance due on the plan, allowing 15% either way and time to finish today’s run. A planned distance drop of at least 20% can indicate recovery or a taper in the final two weeks. Without due workouts, Stride compares distance with up to three consecutive prior weeks. Productive and Slowing require at least two comparable days per fortnight, the same activity type and effort, similar distances (within 15%) and a pace change of at least 5%. These are Stride’s rules, inspired by [Garmin Training Status](https://support.garmin.com/en-GB/?faq=VxKazDQ2mkAmDoQbJriEBA). They describe logs and check-ins, without estimating VO₂ max, HRV or injury risk. Migration 025 saves the review-time label for daily progress messages. Check-in warnings stay out of the AI prompt and the saved status.
+
 Run `npm run migrate` for migration 018. Restart both processes with the same database, `SESSION_SECRET`, `APP_URL`, AI credentials and notification settings. Keep the worker running even when a scheduler handles the community feed.
 
 - The worker checks active goals once per athlete per local day from 07:00 through race day. Today links to the latest review on Coach. A local review uses scheduled sessions, the authorised run log, check-ins and goal evidence. It never changes workouts.
