@@ -14,7 +14,7 @@
   </form>
   <p id="slack-sync-help">Controls Slack activity posts, route maps, weekly recaps, test messages and Coach DMs for everyone. Strava imports, the run tracker and email continue when Slack is off.</p>
   <% if(config.sync_start){ %>
-    <p>Slack posts and rankings only include runs started after <strong><%= config.sync_start.toLocaleString('en-GB',{timeZone:user.zone}) %> (<%= user.zone %>)</strong>. Restored runs stay excluded even if you clear the date below. Runs without a start time count from the next local day.</p>
+    <p>Only runs started after <strong><%= config.sync_start.toLocaleString('en-GB',{timeZone:user.zone}) %> (<%= user.zone %>)</strong> can trigger individual posts. Restored runs stay blocked from individual posts. Runs without a start time qualify from the next local day. Weekly rankings include the full week, subject to the date filter below.</p>
   <% } %>
   <form method="post" action="/admin/tracker/slack/date">
     <%- include('csrf') %>
@@ -74,6 +74,32 @@
 <button class="quiet">Send sample recap to <%= testChannel %></button>
 <small>Uses a fictional runner.</small></form>
 <% } %></section>
+<section id="slack-message">
+  <h2>Delete a Slack message</h2>
+  <% if(moderation){ %><p role="<%= moderation.ok?'status':'alert' %>"><%= moderation.message %></p><% } %>
+  <% if(!slack || !config.channel){ %>
+    <p>Configure the Slack bot and destination channel to manage messages.</p>
+  <% }else if(pendingPost){ %>
+    <p><strong>#<%= config.channel_name %></strong> · <%= new Date(Number(pendingPost.ts.split('.')[0])*1000).toLocaleString('en-GB',{timeZone:user.zone}) %> (<%= user.zone %>)</p>
+    <p><a href="<%= pendingPost.link %>" target="_blank" rel="noopener noreferrer">Open this message in Slack ↗</a></p>
+    <p>Check the message before deleting it. Deletion is permanent. The run and its sync history will stay in Stride.</p>
+    <form method="post" action="/admin/tracker/slack/message" class="admin-fields">
+      <%- include('csrf') %>
+      <input type="hidden" name="confirmation" value="<%= pendingPost.confirmation %>">
+      <button class="quiet" name="action" value="cancel">Cancel</button>
+      <button class="delete-message" name="action" value="delete">Delete permanently</button>
+    </form>
+  <% }else{ %>
+    <p>In <strong>#<%= config.channel_name %></strong>, choose <strong>Copy link</strong> on a message posted by the Stride bot. You’ll review it before deleting.</p>
+    <form method="post" action="/admin/tracker/slack/message" class="admin-fields">
+      <%- include('csrf') %>
+      <label>Slack message link
+        <input type="url" name="link" maxlength="2048" placeholder="https://…slack.com/archives/…" required autocomplete="off">
+      </label>
+      <button class="quiet" name="action" value="review">Review message</button>
+    </form>
+  <% } %>
+</section>
 <section id="test-email">
   <h2>Test email</h2>
   <% if(emailTest){ %><p role="<%= emailTest.ok?'status':'alert' %>"><%= emailTest.message %></p><% } %>

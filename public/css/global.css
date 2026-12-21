@@ -2067,6 +2067,15 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   margin: 0;
   flex: 0 1 240px;
 }
+#slack-message .admin-fields label {
+  flex: 1 1 340px;
+}
+.delete-message {
+  background: #b32c20;
+}
+.delete-message:hover {
+  background: #8e2118;
+}
 @media (max-width: 550px) {
   .admin-fields label {
     flex-basis: 100%;

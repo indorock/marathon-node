@@ -143,13 +143,15 @@ export async function leaders(slack = false, previous = false, at = new Date()) 
       anchor::date AS week FROM boundary`,
     [at, previous ? 1 : 0],
   );
+  // Recovery suppresses individual announcements. Only skip whole weeks that ended before sync resumed.
   const ranking = await sharedRows<Leader>(
     `SELECT s.name,sum(coalesce(raw.distance_meters,s.meters))::float8 AS meters,count(*)::int AS runs
     FROM shared_activities($1,$2) s LEFT JOIN strava_cache raw
       ON $3 AND raw.athlete=s.athlete AND raw.external_id=s.external_id
     WHERE s.is_run AND (NOT $3 OR (s.slack AND
-      slack_run_allowed(s.key,s.started,s.athlete,s.day) AND
-      s.day > COALESCE((SELECT post_after FROM slack_settings WHERE singleton), '-infinity'::date) AND
+      EXISTS (SELECT FROM slack_settings WHERE singleton
+        AND (sync_start IS NULL OR sync_start < $5)
+        AND (post_after IS NULL OR s.day > post_after)) AND
       (s.external_id IS NULL OR NOT EXISTS (
         SELECT FROM connections c WHERE c.athlete=s.athlete AND c.imported_at >= $5
       ))))

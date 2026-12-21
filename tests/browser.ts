@@ -486,6 +486,34 @@ try {
       await page.getByText('Slack sync is off for everyone.').waitFor();
       await page.reload();
       assert.equal(await slack.getAttribute('aria-checked'), 'false');
+      const beforeSlack = globalThis.fetch;
+      process.env.SLACK_BOT_TOKEN = 'xoxb-fixture';
+      process.env.SLACK_CHANNEL_ID = 'C123';
+      const permalink = 'https://example.slack.com/archives/C123/p1797840262543389';
+      try {
+        globalThis.fetch = async (url) => {
+          assert.equal(
+            url,
+            'https://slack.com/api/chat.getPermalink?channel=C123&message_ts=1797840262.543389',
+          );
+          return Response.json({ ok: true, channel: 'C123', permalink });
+        };
+        await page.reload();
+        await page.getByLabel('Slack message link').fill(permalink);
+        await click('Review message');
+        await page.getByRole('button', { name: 'Delete permanently' }).waitFor();
+        assert.equal(
+          await page.getByRole('link', { name: /Open this message/ }).getAttribute('href'),
+          permalink,
+        );
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.locator('#slack-message').getByRole('button', { name: 'Cancel' }).click();
+        await page.getByLabel('Slack message link').waitFor();
+      } finally {
+        globalThis.fetch = beforeSlack;
+        delete process.env.SLACK_BOT_TOKEN;
+        delete process.env.SLACK_CHANNEL_ID;
+      }
       const beforeEmail = globalThis.fetch;
       let emailRequests = 0;
       try {

@@ -105,7 +105,9 @@ Migration 020 adds the global **Slack sync** switch under **Admin → Run sync**
 
 Migration 021 adds **Post activities after** next to the switch. Save a date to exclude that day and all earlier dates from automatic and forced activity posts and Slack weekly rankings. The filter uses the date in each runner’s log. It leaves Strava imports, in-app rankings and Coach messages unchanged. **Clear date** removes this day filter. Saving or clearing the filter does not start a sync or reset delivery history.
 
-Migration 024 adds an optional recovery cutoff. When set, **Run sync** shows the exact time. Only runs starting strictly after `slack_settings.sync_start` qualify for Slack posts and rankings. Date-only entries qualify from the following day in the runner’s time zone. The `slack_exclusions` table stores hashes of previously imported activity keys to prevent replay after edits or reimports. Both protections survive changes to the date filter and the Slack switch.
+Migration 024 adds an optional recovery cutoff. When set, **Run sync** shows the exact time. Only runs starting strictly after `slack_settings.sync_start` qualify for individual Slack posts. Date-only entries qualify from the following day in the runner’s time zone. The `slack_exclusions` table stores hashes of previously imported activity keys to prevent replay after edits or reimports. Both protections survive changes to the date filter and the Slack switch. Weekly recaps skip weeks ending at or before recovery. The first recap after recovery counts the full week of eligible runs, including restored runs, subject to the explicit date filter above.
+
+**Admin → Run sync → Delete a Slack message** accepts a Slack message link, including links to older posts. Stride verifies the link with `chat.getPermalink` and offers a five-minute confirmation for that message. Only the configured bot’s own messages in the destination channel can be deleted. This works while posting is paused. Deleting a message leaves the run and delivery record intact so the next sync won’t repost it.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |

@@ -243,6 +243,81 @@ test('Resend test is admin-only, checks configuration and sends only a fixed sam
   assert.deepEqual(await rows('SELECT athlete FROM coach_email_codes'), []);
 });
 
+test('only an admin can delete a reviewed Slack post and its delivery remains claimed', async (t) => {
+  const saved = { ...process.env };
+  t.after(async () => {
+    process.env = saved;
+    await rows("DELETE FROM tracker_deliveries WHERE key='week-fixture'");
+    await rows('UPDATE slack_settings SET enabled=true');
+  });
+  const path = '/admin/tracker/slack/message';
+  const permalink = 'https://club.slack.com/archives/C1/p1797840262000089';
+  const review = { action: 'review', link: permalink + '?thread_ts=1797840222.123456&cid=C1' };
+  const target = { channel: 'C1', ts: '1797840262.000089' };
+  const requests: { url: string; method?: string; body: unknown }[] = [];
+  let error = '';
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    requests.push({ url, method: options.method, body: options.body && JSON.parse(String(options.body)) });
+    if (options.method === 'GET') return Response.json({ ok: true, channel: 'C1', permalink });
+    if (error === 'timeout') throw Error('private network detail');
+    return Response.json(error ? { ok: false, error } : { ok: true, ...target });
+  });
+  process.env.SLACK_BOT_TOKEN = 'xoxb-fixture';
+  process.env.SLACK_CHANNEL_ID = 'C1';
+  await rows("INSERT INTO tracker_deliveries(key,sent) VALUES('week-fixture',true)");
+  await rows('UPDATE slack_settings SET enabled=false');
+  await post(b, path, review, 403);
+  await a.post(path).type('form').send(review).expect(403);
+  await post(a, path, { action: 'delete', ...target });
+  for (const link of [permalink.replace('C1', 'C2'), permalink.replace('com/', 'com.evil/'), permalink + '1'])
+    await post(a, path, { action: 'review', link });
+  assert.equal(requests.length, 0);
+  await post(a, path, { action: 'review', link: permalink.replace('club.', 'other.') });
+  await a.get('/admin/tracker').expect(/does not match/);
+  async function select() {
+    const response = await post(a, path, review);
+    assert.equal(response.headers.location, '/admin/tracker#slack-message');
+    const page = await a.get('/admin/tracker').expect(/Delete permanently/);
+    assert.doesNotMatch(page.text, /xoxb-fixture/);
+    return { action: 'delete', confirmation: page.text.match(/name="confirmation" value="([^"]+)"/)![1] };
+  }
+  const cancelled = await select();
+  await post(a, path, { ...cancelled, action: 'cancel' });
+  await post(a, path, cancelled);
+  const expired = await select();
+  const later = Date.now() + 301000;
+  const clock = t.mock.method(Date, 'now', () => later);
+  await post(a, path, expired);
+  clock.mock.restore();
+  await a.get('/admin/tracker').expect(/no longer valid/);
+  const confirm = await select();
+  await post(b, path, confirm, 403);
+  await post(a, path, { ...confirm, confirmation: cancelled.confirmation });
+  assert.ok(
+    requests.every(
+      (r) =>
+        r.method === 'GET' &&
+        r.url === 'https://slack.com/api/chat.getPermalink?channel=C1&message_ts=1797840262.000089',
+    ),
+  );
+  await post(a, path, { ...confirm, channel: 'C2', ts: '1797840262.123456' });
+  await a.get('/admin/tracker').expect(/Message deleted from Slack/);
+  await post(a, path, confirm);
+  assert.deepEqual(
+    requests.filter((r) => r.method === 'POST'),
+    [{ url: 'https://slack.com/api/chat.delete', method: 'POST', body: target }],
+  );
+  assert.deepEqual(await rows("SELECT sent FROM tracker_deliveries WHERE key='week-fixture'"), [
+    { sent: true },
+  ]);
+  error = 'cant_delete_message';
+  await post(a, path, await select());
+  await a.get('/admin/tracker').expect(/only delete its own/);
+  error = 'timeout';
+  await post(a, path, await select());
+  await a.get('/admin/tracker').expect(/Could not confirm deletion/);
+});
+
 test('admin settings, channel validation, pause, lock and deduplication', async (t) => {
   await b.get('/admin/tracker').expect(403);
   await a
@@ -415,13 +490,15 @@ test('Strava authorization automatically enables the feed, rankings, Slack posts
   await rows('UPDATE slack_settings SET sync_start=$1', [run.start_date]);
   await post(a, '/admin/tracker/slack/date', { clear: 'yes' });
   assert.equal((await poll(30)).posted, 0);
-  assert.ok(!(await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
+  assert.ok((await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
   assert.ok((await leaders(false, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
   await rows("UPDATE slack_settings SET sync_start=sync_start-interval '1 second'");
   await rows("INSERT INTO slack_exclusions VALUES(encode(sha256(convert_to('strava-123','UTF8')),'hex'))");
   assert.equal((await poll(30)).posted, 0);
-  assert.ok(!(await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
-  await request(app).get('/api/map/' + map_key + '.png').expect(200);
+  assert.ok((await leaders(true, false, new Date(run.start_date))).ranking.some((r) => r.name === 'Lee'));
+  await request(app)
+    .get('/api/map/' + map_key + '.png')
+    .expect(200);
   assert.equal(messages.length, 0);
   await rows('DELETE FROM slack_exclusions');
   assert.equal((await poll(2)).posted, 1);
@@ -545,12 +622,18 @@ test('weekly recap respects Berlin DST, delivery claims and scheduler authentica
     shared: 'yes',
   });
   await post(c, '/community/sharing', { slack: 'C1' });
+  // Resuming on Sunday includes Thursday's run, but resuming at the Monday boundary skips that week.
+  await rows('UPDATE slack_settings SET sync_start=$1', [current.start]);
+  assert.deepEqual((await leaders(true, true)).ranking, []);
+  await rows("UPDATE slack_settings SET sync_start=sync_start-interval '12 hours'");
+  assert.ok((await leaders(true, true)).ranking.some((r) => r.name === 'Jo' && r.meters >= 18000));
   let count = 0;
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     count++;
     const sent = JSON.parse(String(options.body));
     assert.equal(sent.blocks[0].type, 'header');
     assert.match(sent.text, /^:trophy: \*Weekly running leaderboard\*\n_Window:/);
+    assert.match(sent.text, /Jo .*18\.00 km/);
     assert.equal(sent.mrkdwn, undefined);
     return Response.json({ ok: true });
   });
@@ -588,6 +671,7 @@ test('weekly recap respects Berlin DST, delivery claims and scheduler authentica
   await rows("UPDATE tracker_sync_log SET recorded_at=now()-interval '16 minutes' WHERE kind='automatic'");
   assert.equal((await poll()).weekly, false);
   assert.equal(count, 1);
+  await rows('UPDATE slack_settings SET sync_start=NULL');
   process.env.NODE_ENV = 'test';
 });
 

@@ -7,6 +7,12 @@ import { email, emailReady, EmailDeliveryError } from '../lib/coachChannels';
 import { trackerConfig } from '../lib/tracker/config';
 import { settings, syncStatus, leaders, sharedRows, slackEnabled } from '../lib/tracker/data';
 import { mapOrigin, recap, recapPreview } from '../lib/tracker/slack';
+import {
+  deleteSlackPost,
+  ModerationError,
+  reviewSlackPost,
+  type SlackPost,
+} from '../lib/tracker/slackModeration';
 import { deliver, poll } from '../lib/tracker/poller';
 import { renderRoutePng } from '../lib/tracker/map';
 
@@ -50,13 +56,18 @@ trackerAdmin.get('/', async (req, res) => {
   const [connections] = await rows(
     `SELECT count(*)::int AS total,count(*) FILTER(WHERE problem IS NOT NULL)::int AS failed FROM connections`,
   );
-  const { notice, emailTest } = req.session;
+  const { notice, emailTest, moderation, pendingPost } = req.session;
+  delete req.session.moderation;
+  if (pendingPost && (pendingPost.expires <= Date.now() || pendingPost.channel !== config.channel))
+    delete req.session.pendingPost;
   delete req.session.emailTest;
   delete req.session.notice;
   res.render('admin-tracker', {
     config,
     notice,
     emailTest,
+    moderation,
+    pendingPost: req.session.pendingPost,
     emailFrom: emailReady() ? process.env.COACH_EMAIL_FROM : undefined,
     counts,
     connections,
@@ -74,16 +85,45 @@ declare module 'express-session' {
   interface SessionData {
     notice?: string;
     emailTest?: { ok: boolean; message: string };
+    moderation?: { ok: boolean; message: string };
+    pendingPost?: SlackPost & { confirmation: string; expires: number };
   }
 }
 // Browsers can follow the redirect as soon as its headers arrive, before
 // express-session finishes writing the confirmation to PostgreSQL.
-async function returnToTracker(req: Request, res: Response) {
+async function returnToTracker(req: Request, res: Response, anchor = '') {
   await new Promise<void>((resolve, reject) =>
     req.session.save((error) => (error ? reject(error) : resolve())),
   );
-  res.redirect(303, req.session.emailTest ? '/admin/tracker#test-email' : '/admin/tracker');
+  res.redirect(303, '/admin/tracker' + anchor);
 }
+trackerAdmin.post('/slack/message', async (req, res) => {
+  const action = z.enum(['review', 'cancel', 'delete']).parse(req.body.action);
+  const pending = req.session.pendingPost;
+  try {
+    if (action === 'review') {
+      delete req.session.pendingPost;
+      const post = await reviewSlackPost(z.string().trim().max(2048).parse(req.body.link));
+      req.session.pendingPost = { ...post, confirmation: randomUUID(), expires: Date.now() + 5 * 60000 };
+    } else {
+      if (!pending || pending.confirmation !== req.body.confirmation || pending.expires <= Date.now())
+        throw new ModerationError('This confirmation is no longer valid. Review the message again.');
+      delete req.session.pendingPost;
+      if (action === 'delete') {
+        // Use only the server-side selection. Keep the delivery claim so a sync cannot replay it.
+        await deleteSlackPost(pending);
+        req.session.moderation = {
+          ok: true,
+          message: 'Message deleted from Slack. Sync history is unchanged.',
+        };
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof ModerationError)) throw error;
+    req.session.moderation = { ok: false, message: error.message };
+  }
+  await returnToTracker(req, res, '#slack-message');
+});
 trackerAdmin.post('/slack', async (req, res) => {
   const enabled = z.enum(['on', 'off']).parse(req.body.enabled) === 'on';
   await rows('UPDATE slack_settings SET enabled=$1 WHERE singleton', [enabled]);
@@ -138,7 +178,7 @@ trackerAdmin.post('/test-email', async (req, res) => {
         : 'Stride could not confirm the send. Check the Resend logs before retrying.',
     };
   }
-  await returnToTracker(req, res);
+  await returnToTracker(req, res, '#test-email');
 });
 trackerAdmin.post('/test', async (req, res) => {
   if (!(await slackEnabled())) throw new Problem('Slack sync is off.', 409);
