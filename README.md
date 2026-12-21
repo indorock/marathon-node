@@ -107,6 +107,8 @@ Migration 021 adds **Post activities after** next to the switch. Save a date to 
 
 Migration 024 adds an optional recovery cutoff. When set, **Run sync** shows the exact time. Only runs starting strictly after `slack_settings.sync_start` qualify for individual Slack posts. Date-only entries qualify from the following day in the runner’s time zone. The `slack_exclusions` table stores hashes of previously imported activity keys to prevent replay after edits or reimports. Both protections survive changes to the date filter and the Slack switch. Weekly recaps skip weeks ending at or before recovery. The first recap after recovery counts the full week of eligible runs, including restored runs, subject to the explicit date filter above.
 
+**Admin → Run sync → Weekly Slack preview → Publish to Slack** posts the displayed leaderboard to the configured channel after confirmation. The first publication counts as the scheduled post. If it was already sent, check Slack before choosing **Publish again**. This creates a separate message and leaves previous posts intact. Publishing never starts an activity sync. If the week, rankings, channel or delivery status changes, review the refreshed preview and confirm again.
+
 **Admin → Run sync → Delete a Slack message** accepts a Slack message link, including links to older posts. Stride verifies the link with `chat.getPermalink` and offers a five-minute confirmation for that message. Only the configured bot’s own messages in the destination channel can be deleted. This works while posting is paused. Deleting a message leaves the run and delivery record intact so the next sync won’t repost it.
 
 | Variable | Purpose | Default |

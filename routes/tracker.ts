@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { rows } from '../db/pg';
 import { Problem, inviteUrl } from '../lib/auth';
@@ -46,17 +46,42 @@ hooks.get('/api/map/:key.png', async (req, res) => {
   }
 });
 
+async function weeklyPublication(config: Awaited<ReturnType<typeof settings>>) {
+  const weekly = await leaders(true, true);
+  const key = 'week-' + weekly.week;
+  const [history] = await rows<{ attempts: number; sent: boolean; pending: boolean }>(
+    `SELECT count(*) OVER ()::int AS attempts, sent, NOT sent AND claimed > now()-interval '30 seconds' AS pending
+     FROM tracker_deliveries WHERE key=$1 OR key LIKE $1 || '-%' ORDER BY claimed DESC LIMIT 1`,
+    [key],
+  );
+  const preview = recapPreview(weekly);
+  // The first publish competes for the scheduler's claim. Each fresh preview after a send
+  // allows one more post, even when two admins submit the same preview concurrently.
+  const deliveryKey = history ? key + '-manual-' + history.attempts : key;
+  const version = createHash('sha256')
+    .update(JSON.stringify([config.channel, deliveryKey, history?.sent, preview]))
+    .digest('hex');
+  let disabled = '';
+  if (!config.slack_enabled) disabled = 'Turn on Slack sync to publish the leaderboard.';
+  else if (!config.channel || !process.env.SLACK_BOT_TOKEN)
+    disabled = 'Configure the Slack bot and destination channel to publish.';
+  else if (!weekly.ranking.length) disabled = 'There are no shared runs to publish for this week.';
+  else if (history?.pending) disabled = 'Delivery is pending. Check Slack and refresh in 30 seconds.';
+  return { weekly, preview, deliveryKey, version, disabled, history };
+}
+
 export const trackerAdmin = Router();
 trackerAdmin.get('/', async (req, res) => {
   const config = await settings();
-  const weekly = await leaders(true, true);
+  const { preview, version, disabled, history } = await weeklyPublication(config);
   const [counts] = await rows(`SELECT count(*) FILTER(WHERE sent AND athlete IS NOT NULL)::int AS posted,
     count(*) FILTER(WHERE sent AND athlete IS NOT NULL AND claimed>=now()-interval '7 days')::int AS recent,
     count(*) FILTER(WHERE NOT sent)::int AS uncertain FROM tracker_deliveries`);
   const [connections] = await rows(
     `SELECT count(*)::int AS total,count(*) FILTER(WHERE problem IS NOT NULL)::int AS failed FROM connections`,
   );
-  const { notice, emailTest, moderation, pendingPost } = req.session;
+  const { notice, emailTest, moderation, pendingPost, publication } = req.session;
+  delete req.session.publication;
   delete req.session.moderation;
   if (pendingPost && (pendingPost.expires <= Date.now() || pendingPost.channel !== config.channel))
     delete req.session.pendingPost;
@@ -78,7 +103,8 @@ trackerAdmin.get('/', async (req, res) => {
     restricted: !!process.env.MEMBER_GOOGLE_SUBS?.trim(),
     testChannel: config.testChannel,
     requestId: randomUUID(),
-    preview: recapPreview(weekly),
+    preview,
+    publish: { version, disabled, history, result: publication },
   });
 });
 declare module 'express-session' {
@@ -86,6 +112,7 @@ declare module 'express-session' {
     notice?: string;
     emailTest?: { ok: boolean; message: string };
     moderation?: { ok: boolean; message: string };
+    publication?: { ok: boolean; message: string };
     pendingPost?: SlackPost & { confirmation: string; expires: number };
   }
 }
@@ -97,6 +124,33 @@ async function returnToTracker(req: Request, res: Response, anchor = '') {
   );
   res.redirect(303, '/admin/tracker' + anchor);
 }
+trackerAdmin.post('/slack/leaderboard', async (req, res) => {
+  const version = z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .parse(req.body.version);
+  const config = await settings();
+  const current = await weeklyPublication(config);
+  const finish = async (ok: boolean, message: string) => {
+    req.session.publication = { ok, message };
+    await returnToTracker(req, res, '#weekly-slack');
+  };
+  if (current.disabled || !config.channel) return finish(false, current.disabled);
+  if (version !== current.version)
+    return finish(
+      false,
+      'The leaderboard or its delivery status changed. Review the updated preview before publishing.',
+    );
+  let sent;
+  try {
+    sent = await deliver(config.channel, current.deliveryKey, null, recap(current.weekly));
+  } catch {
+    return finish(false, 'Delivery could not be confirmed. Check Slack before trying again.');
+  }
+  return sent
+    ? finish(true, 'Leaderboard published to #' + config.channel_name + '.')
+    : finish(false, 'No additional message sent. Check Slack and the current sync settings.');
+});
 trackerAdmin.post('/slack/message', async (req, res) => {
   const action = z.enum(['review', 'cancel', 'delete']).parse(req.body.action);
   const pending = req.session.pendingPost;

@@ -491,6 +491,40 @@ try {
       process.env.SLACK_CHANNEL_ID = 'C123';
       const permalink = 'https://example.slack.com/archives/C123/p1797840262543389';
       try {
+        const publish = page.getByRole('button', { name: 'Publish to Slack' });
+        assert.ok(await publish.isDisabled());
+        await rows("UPDATE athletes SET slack_channel='C123' WHERE google_sub='fixture-1'");
+        const { leaders } = await import('../lib/tracker/data');
+        await rows(
+          `INSERT INTO activities(athlete,day,kind,meters,seconds,shared,source_id)
+           SELECT id,$1,'run',5000,1800,true,'weekly-fixture' FROM athletes WHERE google_sub='fixture-1'`,
+          [add((await leaders()).week, -3)],
+        );
+        const sends: string[] = [];
+        globalThis.fetch = async (url, options) => {
+          assert.equal(url, 'https://slack.com/api/chat.postMessage');
+          sends.push(JSON.parse(String(options?.body)).text);
+          return Response.json({ ok: true });
+        };
+        await slack.click();
+        await page.getByText('Slack sync is on for everyone.').waitFor();
+        const ranking = await page.locator('#weekly-slack .recap li').first().innerText();
+        await publish.click();
+        const dialog = page.getByRole('dialog', { name: 'Publish to #C123?' });
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        assert.equal(sends.length, 0);
+        await publish.click();
+        await dialog.getByRole('button', { name: 'Publish leaderboard' }).click();
+        await page.getByText('Leaderboard published to #C123.').waitFor();
+        assert.ok(sends[0].includes(ranking));
+        await page.reload();
+        await publish.click();
+        await dialog.getByRole('button', { name: 'Publish again' }).waitFor();
+        assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
+        await page.keyboard.press('Escape');
+        assert.equal(sends.length, 1);
+        await slack.click();
+        await page.getByText('Slack sync is off for everyone.').waitFor();
         globalThis.fetch = async (url) => {
           assert.equal(
             url,
@@ -513,6 +547,8 @@ try {
         globalThis.fetch = beforeSlack;
         delete process.env.SLACK_BOT_TOKEN;
         delete process.env.SLACK_CHANNEL_ID;
+        await rows("DELETE FROM activities WHERE source_id='weekly-fixture'");
+        await rows("UPDATE athletes SET slack_channel=NULL WHERE google_sub='fixture-1'");
       }
       const beforeEmail = globalThis.fetch;
       let emailRequests = 0;

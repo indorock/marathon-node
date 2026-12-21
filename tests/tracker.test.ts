@@ -609,6 +609,79 @@ test('weekly messages match the Strava-Sync header, window, numbered podium and 
   });
 });
 
+test('admins can publish a fresh weekly preview once, then explicitly republish', async (t) => {
+  const path = '/admin/tracker/slack/leaderboard';
+  const { week } = await leaders();
+  const key = 'week-' + week;
+  const saved = { ...process.env };
+  t.after(async () => {
+    process.env = saved;
+    await rows("DELETE FROM activities WHERE source_id='publish-fixture'");
+    await rows('DELETE FROM tracker_deliveries WHERE key LIKE $1', [key + '%']);
+    await rows('UPDATE slack_settings SET enabled=true,post_after=NULL');
+  });
+  await post(c, '/community/sharing', { slack: 'C1' });
+  await rows(
+    `INSERT INTO activities(athlete,day,kind,meters,seconds,shared,source_id)
+     VALUES (3,$1,'run',7000,2100,true,'publish-fixture')`,
+    [add(week, -2)],
+  );
+  const messages: unknown[] = [];
+  let timeout = false;
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, 'https://slack.com/api/chat.postMessage');
+    messages.push(JSON.parse(String(options.body)));
+    if (timeout) throw Error('timeout');
+    return Response.json({ ok: true });
+  });
+  const preview = async () => {
+    const page = await a.get('/admin/tracker').expect(200);
+    return { version: page.text.match(/name="version" value="([a-f0-9]+)"/)![1] };
+  };
+  const stale = await preview();
+  await post(b, path, stale, 403);
+  await a.post(path).type('form').send(stale).expect(403);
+  await post(a, path, {}, 400);
+  await rows('UPDATE slack_settings SET enabled=false');
+  await post(a, path, stale);
+  await a.get('/admin/tracker').expect(/Turn on Slack sync to publish/);
+  await rows('UPDATE slack_settings SET enabled=true,post_after=$1', [now]);
+  await post(a, path, stale);
+  await a.get('/admin/tracker').expect(/no shared runs to publish/);
+  await rows('UPDATE slack_settings SET post_after=NULL');
+  delete process.env.SLACK_BOT_TOKEN;
+  await post(a, path, stale);
+  process.env.SLACK_BOT_TOKEN = saved.SLACK_BOT_TOKEN;
+  await rows("UPDATE activities SET meters=7500 WHERE source_id='publish-fixture'");
+  await post(a, path, stale);
+  await a.get('/admin/tracker').expect(/Review the updated preview/);
+  assert.equal(messages.length, 0);
+  const first = await preview();
+  const result = await post(a, path, { ...first, channel: 'C2', text: 'Ignore me' });
+  assert.equal(result.headers.location, '/admin/tracker#weekly-slack');
+  await a
+    .get('/admin/tracker')
+    .expect(/Leaderboard published to #running/)
+    .expect(/Publish again/);
+  await post(a, path, first);
+  const expected = { channel: 'C1', ...recap(await leaders(true, true)), unfurl_links: false };
+  assert.deepEqual(messages, [expected]);
+  assert.deepEqual(await rows('SELECT sent FROM tracker_deliveries WHERE key=$1', [key]), [{ sent: true }]);
+  const again = await preview();
+  await Promise.all([post(a, path, again), post(a, path, again)]);
+  assert.deepEqual(messages, [expected, expected]);
+  timeout = true;
+  const retry = await preview();
+  await post(a, path, retry);
+  await a.get('/admin/tracker').expect(/Delivery could not be confirmed/);
+  await post(a, path, retry);
+  assert.equal(messages.length, 3);
+  await rows("UPDATE tracker_deliveries SET claimed=claimed-interval '31 seconds' WHERE key LIKE $1", [
+    key + '%',
+  ]);
+  await a.get('/admin/tracker').expect(/could not confirm the last delivery/);
+});
+
 test('weekly recap respects Berlin DST, delivery claims and scheduler authentication', async (t) => {
   const spring = await leaders(true, true, new Date('2027-03-29T07:00:00Z'));
   assert.equal(spring.week, '2027-03-29');

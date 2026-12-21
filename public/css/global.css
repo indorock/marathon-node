@@ -1818,6 +1818,20 @@ main:not(:has(.countdown)):has(.tracker-dashboard) {
   background: var(--soft);
   padding: 16px;
 }
+#publish-dialog {
+  width: min(460px, 92vw);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 24px;
+}
+#publish-dialog::backdrop {
+  background: rgb(10 20 35 / 55%);
+}
+#publish-dialog form {
+  margin-top: 24px;
+}
 @media (max-width: 840px) {
   .tracker-columns {
     grid-template-columns: minmax(0, 1fr);

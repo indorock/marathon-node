@@ -57,7 +57,32 @@
   <% } %>
   <small>The destination, activity filter and polling interval come from the server and worker environment.</small>
 </section>
-<section><h2>Weekly Slack preview</h2>
+<section id="weekly-slack">
+<div class="row">
+  <h2>Weekly Slack preview</h2>
+  <button type="button" id="publish-weekly"
+    <% if(publish.disabled){ %>disabled aria-describedby="publish-help"<% }else{ %>aria-haspopup="dialog" aria-controls="publish-dialog"<% } %>>Publish to Slack</button>
+</div>
+<% if(publish.result){ %><p role="<%= publish.result.ok?'status':'alert' %>"><%= publish.result.message %></p><% } %>
+<% if(publish.disabled){ %>
+  <p id="publish-help"><%= publish.disabled %></p>
+<% }else{ %>
+  <dialog id="publish-dialog" aria-labelledby="publish-title">
+    <h2 id="publish-title">Publish to #<%= config.channel_name %>?</h2>
+    <p><strong><%= preview.title %></strong><br><%= preview.period %></p>
+    <% if(publish.history){ %>
+      <p><strong><%= publish.history.sent?'Stride already posted a leaderboard for this period.':'Stride could not confirm the last delivery.' %></strong> Check Slack first. Publishing creates a new message and leaves earlier posts in place.</p>
+    <% }else{ %>
+      <p>This sends the preview as a new message. Stride won’t automatically post it again for this period.</p>
+    <% } %>
+    <form method="post" action="/admin/tracker/slack/leaderboard" class="row">
+      <%- include('csrf') %>
+      <input type="hidden" name="version" value="<%= publish.version %>">
+      <button type="button" class="quiet" autofocus>Cancel</button>
+      <button type="submit"><%= publish.history?'Publish again':'Publish leaderboard' %></button>
+    </form>
+  </dialog>
+<% } %>
 <p>With Slack sync on, automatic polling posts the previous week’s top ten once after Monday 09:00 in Berlin when there are shared runs.</p>
 <div class="recap">
   <h3><%= preview.title %></h3>

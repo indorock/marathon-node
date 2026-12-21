@@ -335,6 +335,12 @@ document.querySelector('#copy-invite')?.addEventListener('click', async (event) 
   }
 });
 
+const publishDialog = document.querySelector('#publish-dialog');
+if (publishDialog) {
+  document.querySelector('#publish-weekly').onclick = () => publishDialog.showModal();
+  publishDialog.querySelector('button[type="button"]').onclick = () => publishDialog.close();
+}
+
 const coachQuestion = document.querySelector('#coach-question');
 if (coachQuestion) {
   const status = document.querySelector('#coach-wait');
