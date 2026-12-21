@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { origin, Problem } from './auth';
 import { decrypt, encrypt } from './credentials';
 import { postSlackMessage } from './tracker/slack';
+import { coachEmail, coachSlack, type CoachUpdate } from './coachMessage';
 
 function emailApiKey() {
   return (
@@ -21,7 +22,12 @@ export class EmailDeliveryError extends Problem {
   }
 }
 
-export async function email(to: string, subject: string, text: string, idempotencyKey?: string) {
+export async function email(
+  to: string,
+  subject: string,
+  content: string | { text: string; html: string },
+  idempotencyKey?: string,
+) {
   if (!emailReady()) throw new Problem('Coach email is unavailable.', 503);
   let providerStatus: number | undefined;
   try {
@@ -32,7 +38,12 @@ export async function email(to: string, subject: string, text: string, idempoten
         'Content-Type': 'application/json',
         ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
       },
-      body: JSON.stringify({ from: process.env.COACH_EMAIL_FROM, to: [to], subject, text }),
+      body: JSON.stringify({
+        from: process.env.COACH_EMAIL_FROM,
+        to: [to],
+        subject,
+        ...(typeof content === 'string' ? { text: content } : content),
+      }),
       signal: AbortSignal.timeout(10000),
       redirect: 'error',
     });
@@ -102,22 +113,13 @@ export async function notifyRunner(
   channel: string,
   destination: string,
   credentials: string | null,
-  recovery: boolean,
+  update: CoachUpdate,
 ) {
-  const subject = recovery ? 'Coach · Recovery check' : 'Coach · Daily progress';
-  const text =
-    (recovery
-      ? 'Take a moment to review your training load and recovery before your next run.'
-      : 'Your daily training review and race goal update are ready.') +
-    '\n\nRead your private review at ' +
-    new URL('/coach#daily', origin).href +
-    '\nManage notifications at ' +
-    new URL('/coach/notifications', origin).href;
-  if (channel === 'email') return email(destination, subject, text);
+  if (channel === 'email') {
+    const { subject, text, html } = coachEmail(update, origin);
+    return email(destination, subject, { text, html });
+  }
   if (!slackReady() || !credentials) throw new Error('Slack unavailable');
-  await postSlackMessage(
-    decrypt(slackKey(), uid, credentials),
-    slackUser.parse(destination),
-    subject + '\n' + text,
-  );
+  const { text, blocks } = coachSlack(update, origin);
+  await postSlackMessage(decrypt(slackKey(), uid, credentials), slackUser.parse(destination), text, blocks);
 }

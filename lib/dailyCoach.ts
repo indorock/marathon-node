@@ -87,7 +87,8 @@ async function review(user: Runner, day: string) {
         info.goal,
         info.recovery ? '' : info.action,
       ]
-        .join(' ')
+        .filter(Boolean)
+        .join('\n\n')
         .trim();
     const updated = await rows(
       `UPDATE coach_reviews SET body=$4,recovery=$5 WHERE athlete=$1 AND day=$2 AND claimed=$3 AND body IS NULL RETURNING day`,
@@ -116,7 +117,9 @@ async function deliver(now: Date) {
        FROM coach_channels c, coach_reviews r, goals g, athletes a
        WHERE d.athlete=$1 AND d.day=$2 AND d.channel_id=$3 AND d.status='queued'
        AND c.id=d.channel_id AND r.athlete=d.athlete AND r.day=d.day AND g.id=r.goal AND a.id=d.athlete
-       RETURNING c.channel,c.destination,c.credentials,c.progress,c.recovery AND r.recovery IS NOT NULL AS alert,
+       RETURNING c.channel,c.destination,c.credentials,
+         CASE WHEN c.progress THEN r.body END AS body,
+         CASE WHEN c.recovery THEN r.recovery END AS recovery,
          g.active,a.zone,a.google_sub`,
       key,
     );
@@ -126,10 +129,14 @@ async function deliver(now: Date) {
       if (
         job.active &&
         isMember(job.google_sub) &&
-        (job.progress || job.alert) &&
+        (job.body || job.recovery) &&
         day === today(job.zone, now)
       ) {
-        await notifyRunner(athlete, job.channel, job.destination, job.credentials, job.alert);
+        await notifyRunner(athlete, job.channel, job.destination, job.credentials, {
+          day,
+          body: job.body,
+          recovery: job.recovery,
+        });
         status = 'sent';
       } else {
         await rows('DELETE FROM coach_deliveries WHERE athlete=$1 AND day=$2 AND channel_id=$3', key);

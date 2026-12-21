@@ -6,6 +6,7 @@ const { rows, migrate, finish } = await testDatabase();
 const { seed } = await import('../db/templates');
 const { createApp } = await import('../server');
 const { runDailyCoach } = await import('../lib/dailyCoach');
+const { coachEmail, coachSlack } = await import('../lib/coachMessage');
 const { today, add } = await import('../lib/plan');
 const app = createApp({
   url: (state) => '/mock/' + state,
@@ -49,6 +50,42 @@ before(async () => {
   await rows("INSERT INTO activities(athlete,day,meters,seconds,kind) VALUES(1,$1,9000,3100,'run')", [day]);
 });
 after(finish);
+
+test('daily updates put recovery first, preserve paragraphs and treat coaching text as plain text', () => {
+  const origin = 'https://stride.example.com';
+  const recovery = 'Check recovery & effort.';
+  const body = 'Morning <script>\nEasy day\n\n<!channel> ' + '&'.repeat(800) + '🏃';
+  const update = { day: '2026-12-21', recovery, body };
+  const { text, html } = coachEmail(update, origin);
+  assert.ok(text.includes(body));
+  assert.ok(text.indexOf(recovery) < text.indexOf(body));
+  assert.match(html, /Monday, 21 December 2026/);
+  assert.match(
+    html,
+    /Check recovery &amp; effort\.[\s\S]+Daily review[\s\S]+Morning &lt;script&gt;<br>Easy day/,
+  );
+  assert.doesNotMatch(html, /<script>|<!channel>/);
+  assert.ok(html.indexOf('🏃') < html.indexOf('href="' + origin + '/coach#daily"'));
+  const dm = coachSlack(update, origin);
+  assert.doesNotMatch(dm.text, /Morning|effort/);
+  const sections = dm.blocks.flatMap((block) =>
+    block.type === 'section' && 'text' in block ? [block.text] : [],
+  );
+  assert.equal(sections[0].text, 'Check recovery &amp; effort.');
+  assert.equal(sections[1].text, '*Daily review*');
+  assert.ok(sections.slice(2).every((part) => part.type === 'plain_text' && part.text.length <= 3000));
+  assert.equal(
+    sections
+      .slice(2)
+      .map((part) => part.text)
+      .join(''),
+    'Morning &lt;script&gt;\nEasy day\n\n&lt;!channel&gt; ' + '&amp;'.repeat(800) + '🏃',
+  );
+  assert.match(JSON.stringify(dm.blocks.at(-1)), /coach#daily.*Manage notifications/);
+  const alert = coachEmail({ ...update, body: null }, origin);
+  assert.doesNotMatch(alert.html, /Daily review|Morning/);
+  assert.ok(alert.text.includes(recovery));
+});
 
 test('preview distinguishes recent, opening and peak distances, excluding race day', async () => {
   const form = {
@@ -182,13 +219,21 @@ test('verified private channels, separate preferences, local-day claims and scop
   assert.match(slack[0].text, /Recovery check/);
   assert.equal(mail.length, 2);
   assert.match(mail[1].subject, /Daily progress/);
-  assert.doesNotMatch(JSON.stringify([mail, slack]), /9 km|Private Race|Review your recent training/);
+  assert.equal(mail[0].html, undefined);
+  assert.ok(mail[1].html.includes(reviews[0].body));
+  assert.ok(mail[1].text.includes(reviews[0].body));
+  assert.match(mail[1].html, /coach#daily.*Open Coach in Stride/);
+  assert.doesNotMatch(JSON.stringify(mail), /9 km against 5 km/);
+  assert.ok(JSON.stringify(slack[0].blocks).includes(reviews[0].recovery));
+  assert.doesNotMatch(JSON.stringify(slack[0]), /Review your recent training/);
+  assert.doesNotMatch(JSON.stringify([mail, slack]), /Private Race|Private session|Ignore this draft/);
   await runner.get('/').expect(/Recovery check before your next run/);
   await runner.get('/coach').expect(/Review your recent training/);
   await post(runner, '/coach/daily', { goal: 1, daily: 'off' });
   await rows('UPDATE slack_settings SET enabled=false');
   await runDailyCoach(new Date(add(day, 1) + 'T07:00:00Z'));
   assert.equal(mail.length, 3);
+  assert.match(mail[2].html, /Goal time/);
   assert.equal(slack.length, 1);
   assert.deepEqual(await rows('SELECT channel_id FROM coach_deliveries WHERE day=$1', [add(day, 1)]), [
     { channel_id: email.id },

@@ -1,7 +1,7 @@
 <%- include('head') %>
 <a href="/coach">← Coach</a>
 <h1>Coach notifications</h1>
-<p>Coach reviews your active goal each morning after 07:00 (<%= user.zone %>). Reviews appear in Stride. Choose where else to receive a private alert and a link to the review.</p>
+<p>Coach reviews your active goal each morning after 07:00 (<%= user.zone %>). Choose what to receive by email or Slack direct message. Daily progress includes your full review and may include distances, times and goal details.</p>
 <% if(saved){ %><p role="status" class="coach-update">Notification settings saved.</p><% } %>
 <div class="grid">
 <% for(const channel of ['email','slack']){
@@ -44,6 +44,6 @@
 </section>
 <% } %>
 </div>
-<p>Recovery alerts flag high training distance or a concerning check-in. They can’t predict injury. If both updates are selected, a recovery alert takes priority. Each channel gets at most one update a day.</p>
+<p>Recovery alerts can include training load or advice based on a check-in. They can’t predict injury. Select only recovery alerts to get a message when there’s a concern. Select both to see any recovery note above your daily review. Each channel gets at most one update a day.</p>
 <small>Delivery starts after you save your preferences. Uncheck both options to pause. <a href="/privacy">Privacy and support</a></small>
 </main></body></html>

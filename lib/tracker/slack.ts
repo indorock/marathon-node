@@ -99,7 +99,7 @@ export function mapOrigin(env: NodeJS.ProcessEnv = process.env) {
 }
 
 // Keep Slack's control sequences separate from athlete-provided text.
-function escapeSlack(value: string) {
+export function escapeSlack(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 function shortName(fullName: string) {
