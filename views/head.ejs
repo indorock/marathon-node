@@ -3,7 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><%= locals.goal ? goal.name+' · ' : '' %>Stride</title>
+  <%
+    // Keep shared previews independent of personal goals and invitation query strings.
+    const {
+      shareTitle = 'Stride · Running plans and coaching',
+      shareDescription = 'Train for your next race with a weekly plan, log your runs and adjust your workouts with your coach.',
+      publicPath = '/',
+    } = locals;
+    const imageUrl = siteOrigin + '/images/stride.png';
+    const imageAlt = 'Stride logo above the Berlin skyline and a running track';
+  %>
+  <title><%= locals.goal ? goal.name + ' · Stride' : shareTitle %></title>
+  <meta name="description" content="<%= shareDescription %>">
+  <link rel="canonical" href="<%= siteOrigin + publicPath %>">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Stride">
+  <meta property="og:title" content="<%= shareTitle %>">
+  <meta property="og:description" content="<%= shareDescription %>">
+  <meta property="og:url" content="<%= siteOrigin + publicPath %>">
+  <meta property="og:image" content="<%= imageUrl %>">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="<%= imageAlt %>">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<%= shareTitle %>">
+  <meta name="twitter:description" content="<%= shareDescription %>">
+  <meta name="twitter:image" content="<%= imageUrl %>">
+  <meta name="twitter:image:alt" content="<%= imageAlt %>">
   <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">

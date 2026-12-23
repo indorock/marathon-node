@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
+import sharp from 'sharp';
 import { testDatabase } from './database';
 const { rows, pool, migrate, finish } = await testDatabase();
 const { seed } = await import('../db/templates');
@@ -34,6 +35,24 @@ before(async () => {
 });
 after(async () => {
   await finish();
+});
+test('public link previews use the configured origin and a publicly accessible image', async () => {
+  const origin = new URL(process.env.APP_URL || 'http://localhost:4000').origin;
+  const page = await request(app).get('/').redirects(1).expect(200);
+  assert.match(page.text, /<meta name="description" content="[^"]+"/);
+  assert.match(page.text, /<meta property="og:title" content="Stride/);
+  assert.ok(page.text.includes(`<meta property="og:url" content="${origin}/">`));
+  assert.match(page.text, /<meta name="twitter:card" content="summary_large_image">/);
+  const image = new URL(page.text.match(/<meta property="og:image" content="([^"]+)"/)![1]);
+  assert.equal(image.origin, origin);
+  assert.ok(page.text.includes(`<meta name="twitter:image" content="${image.href}">`));
+  const response = await request(app).get(image.pathname).expect(200).expect('Content-Type', 'image/png');
+  const { width, height } = await sharp(response.body).metadata();
+  assert.deepEqual([width, height], [1200, 630]);
+
+  const privacy = await request(app).get('/privacy?ref=example').expect(200);
+  assert.ok(privacy.text.includes(`<meta property="og:url" content="${origin}/privacy">`));
+  assert.match(privacy.text, /<meta property="og:title" content="Privacy and support · Stride">/);
 });
 test('sessions, CSRF, account isolation and logout', async () => {
   await a.post('/auth/google').expect(403);

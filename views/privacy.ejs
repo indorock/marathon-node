@@ -1,4 +1,9 @@
-<%- include('head') %><section><h1>Privacy and support</h1>
+<%- include('head', {
+  shareTitle: 'Privacy and support · Stride',
+  shareDescription: 'Learn what Stride stores, which runs other members can see and how to get help with your account.',
+  publicPath: '/privacy',
+}) %>
+<section><h1>Privacy and support</h1>
 <p>New accounts require an invitation. Keep the link private. Stride uses your Google identifier and display name for login and a cookie for your session. The app stores your goals, activities, check-ins and coach history in its database until removed. Race searches send your query to coach steve. All signed-in members can see your display name. Race details are optional. Published milestones appear for followers while you share them.</p>
 <p>The run tracker shows shared activities to every member, regardless of goal. New manual runs have sharing selected by default. Change it in your run log. Shared details include titles, dates, distance, pace, moving time and elevation. Other members cannot see your effort score, coaching history or workout details.</p>
 <p>Connecting Strava automatically shares public activities, including start times and links, with all members. Public runs count toward weekly rankings. When Slack is configured, Stride posts activities, available route maps and weekly rankings to the community channel. Maps use a route outline and request map tiles for the area from OpenStreetMap. Anyone with the Slack image link can view it while active. Disconnecting removes imported activities from Stride. Slack may retain messages and images already sent.</p>
