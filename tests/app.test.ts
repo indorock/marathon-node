@@ -54,6 +54,13 @@ test('public link previews use the configured origin and a publicly accessible i
   assert.ok(privacy.text.includes(`<meta property="og:url" content="${origin}/privacy">`));
   assert.match(privacy.text, /<meta property="og:title" content="Privacy and support · Stride">/);
 });
+test('new templates still render while the previous server is running', async () => {
+  const previous = createApp();
+  delete previous.locals.siteOrigin;
+  await request(previous).get('/login').expect(200).expect(/Continue with Google/);
+  await request(previous).get('/privacy').expect(200).expect(/Privacy and support/);
+  await request(previous).get('/join').expect(403).expect(/This invitation is invalid/);
+});
 test('sessions, CSRF, account isolation and logout', async () => {
   await a.post('/auth/google').expect(403);
   await a.get('/auth/google/callback?state=bad&code=x').expect(403);

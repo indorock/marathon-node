@@ -8,7 +8,7 @@ import connect from 'connect-pg-simple';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { pool } from './db/pg';
-import { authentication, google, token, Problem } from './lib/auth';
+import { authentication, google, origin, token, Problem } from './lib/auth';
 import index from './routes/index';
 import { trackerConfig } from './lib/tracker/config';
 import { hooks } from './routes/tracker';
@@ -17,6 +17,7 @@ import admin from './routes/admin';
 export function createApp(identity = google) {
   trackerConfig();
   const app = express();
+  app.locals.siteOrigin = new URL(origin).origin;
   const assets = createHash('sha256');
   for (const file of ['css/global.css', 'css/print.css', 'js/global.js']) {
     assets.update(readFileSync(new URL('./public/' + file, import.meta.url)));

@@ -6,6 +6,8 @@
   <%
     // Keep shared previews independent of personal goals and invitation query strings.
     const {
+      // Use relative URLs if the template is deployed before the server restarts.
+      siteOrigin = '',
       shareTitle = 'Stride · Running plans and coaching',
       shareDescription = 'Train for your next race with a weekly plan, log your runs and adjust your workouts with your coach.',
       publicPath = '/',
